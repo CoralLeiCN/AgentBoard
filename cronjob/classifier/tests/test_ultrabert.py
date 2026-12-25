@@ -12,7 +12,7 @@ from ultrabert_helpers import model_source
 
 from classifier.artifacts import config_dict, read_json, write_json
 from classifier.encoder_runtime import load_model
-from classifier.taxonomy import CATEGORIES
+from classifier.taxonomy import CATEGORIES, LEGACY_CATEGORIES
 from classifier.ultrabert import FILES, MODELS, verify_source
 from download_ultrabert import download
 from train_modernbert import Config, archive_entrypoint, archive_name, build_optimizer, run, validate_config
@@ -63,7 +63,12 @@ def test_fixed_rate_smoke_and_three_runs_precede_test_selection(tmp_path, monkey
     monkeypatch.setattr(
         trainer,
         "verify",
-        lambda *a: {"preprocessing": trainer.PREPROCESSING, "base_model": {"synthetic": True}},
+        lambda *a: {
+            "preprocessing": trainer.PREPROCESSING,
+            "base_model": {"synthetic": True},
+            "taxonomy": trainer.TAXONOMY_VERSION,
+            "categories": list(CATEGORIES),
+        },
     )
     calls = []
 
@@ -105,7 +110,10 @@ def test_source_tampering_is_rejected_before_local_model_code(tmp_path, mutation
 
 @pytest.mark.parametrize("ultra", [False, True])
 @pytest.mark.parametrize("fresh", [False, True])
-def test_loader_keeps_modernbert_local_and_enables_only_pinned_ultrabert(tmp_path, monkeypatch, ultra, fresh):
+@pytest.mark.parametrize("categories", [CATEGORIES, LEGACY_CATEGORIES])
+def test_loader_keeps_modernbert_local_and_enables_only_pinned_ultrabert(
+    tmp_path, monkeypatch, ultra, fresh, categories
+):
     path = tmp_path / "model"
     if ultra:
         source = model_source(path)
@@ -116,7 +124,8 @@ def test_loader_keeps_modernbert_local_and_enables_only_pinned_ultrabert(tmp_pat
     calls = []
     config = SimpleNamespace(
         model_type="ultrabert" if ultra else "modernbert",
-        id2label=dict(enumerate(CATEGORIES)),
+        id2label=dict(enumerate(categories)),
+        num_labels=len(categories),
     )
     if not ultra:
         config.max_position_embeddings = 8192
@@ -141,9 +150,15 @@ def test_loader_keeps_modernbert_local_and_enables_only_pinned_ultrabert(tmp_pat
             AutoModelForSequenceClassification=factory(model),
         ),
     )
-    assert load_model(path, "cpu", fresh=fresh, base_model=source) == ("loaded", tokenizer)
+    assert load_model(path, "cpu", fresh=fresh, base_model=source, categories=categories) == (
+        "loaded",
+        tokenizer,
+    )
     assert len(calls) == 3 and tokenizer.truncation_side == "right"
     assert config.reference_compile is False
+    config.num_labels += 1
+    with pytest.raises(ValueError, match="label mapping"):
+        load_model(path, "cpu", base_model=source, categories=categories)
 
 
 @pytest.mark.parametrize("recommended", [False, True])

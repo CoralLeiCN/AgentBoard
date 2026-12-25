@@ -86,6 +86,22 @@ def test_configurations_and_input_validation():
         build_workspace(recipe, targets, sources)
 
 
+def test_curation_requires_explicit_conversion_before_mixing_taxonomies():
+    recipe, targets, sources = data()
+    converted = deepcopy(sources[0])
+    converted["value"]["taxonomy_version"] = "session-purpose-v2"
+    for row in converted["value"]["turn_results"]:
+        for label in row["classifications"].values():
+            if label and label["category"] == "bug-fixing":
+                label["category"] = "coding"
+    with pytest.raises(ValueError, match="one taxonomy"):
+        build_workspace(recipe, targets, sources + [converted])
+    current = {**recipe, "reference_configuration": {**REFERENCE, "taxonomy": "session-purpose-v2"}}
+    workspace = build_workspace(current, targets, [converted])
+    assert workspace["rows"][0]["comparison"] == "agreement"
+    assert workspace["rows"][0]["label"]["category"] == "coding"
+
+
 def test_independent_results_distinguish_execution_and_ignore_invalid_labels():
     recipe, targets, sources = data()
     independent = {
@@ -218,6 +234,9 @@ def test_api_review_context_validation_and_export(prepared):
     with TestClient(create_review_app(store, wid)) as client:
         assert client.get("/").status_code == 200
         assert client.get("/curation.js").status_code == 200
+        taxonomy = client.get("/api/workspace").json()["taxonomy"]
+        assert taxonomy["version"] == "session-purpose-v1"
+        assert "bug-fixing" in {c["id"] for c in taxonomy["categories"]}
         rows = client.get("/api/turns").json()
         assert rows["total"] == 1
         row = client.get("/api/turns/" + rows["items"][0]["id"]).json()

@@ -15,6 +15,7 @@ from .artifacts import (
     read_json,
     read_rows,
     seal,
+    verify,
     write_json,
     write_rows,
 )
@@ -108,16 +109,17 @@ def record_workspace(args: argparse.Namespace) -> JsonObject:
 
 
 def _compare_predictions(args: argparse.Namespace) -> JsonObject:
-    from .models import dataset
+    from .models import compatible
 
-    dataset(args.dataset)
+    metadata = verify(args.dataset, "dataset")
+    compatible(metadata)
     predictions = {}
     for specification in args.prediction:
         name, separator, path = specification.partition("=")
         if not separator or not name or not path or name in predictions:
             raise ValueError("Use unique --prediction NAME=PATH entries")
         predictions[name] = read_rows(path)
-    result = compare(read_rows(args.dataset / "test.jsonl"), predictions)
+    result = compare(read_rows(args.dataset / "test.jsonl"), predictions, taxonomy=metadata["taxonomy"])
     dataset_hash = manifest_hash(args.dataset)
     for report in result["classifiers"].values():
         config = report["configuration"] or {}

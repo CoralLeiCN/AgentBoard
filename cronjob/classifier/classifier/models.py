@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from .artifacts import environment, fingerprint, manifest_hash, read_rows, verify
 from .contracts import JsonObject, PathLike, Prediction, PredictionResult, TrainingRows, TruncationSide
 from .data import PREPROCESSING, SPLITS, validate_inputs
-from .taxonomy import CATEGORIES, TAXONOMY_VERSION
+from .taxonomy import CATEGORIES, TAXONOMY_VERSION, categories_for
 
 if TYPE_CHECKING:
     import numpy as np
@@ -52,10 +52,8 @@ def local_model(path: PathLike) -> Path:
 
 
 def compatible(manifest: JsonObject) -> None:
-    if (
-        manifest.get("preprocessing") != PREPROCESSING
-        or manifest.get("categories") != list(CATEGORIES)
-        or manifest.get("taxonomy") != TAXONOMY_VERSION
+    if manifest.get("preprocessing") != PREPROCESSING or manifest.get("categories") != list(
+        categories_for(manifest.get("taxonomy"))
     ):
         raise ValueError("Incompatible taxonomy or preprocessing")
 
@@ -63,6 +61,8 @@ def compatible(manifest: JsonObject) -> None:
 def dataset(path: PathLike) -> JsonObject:
     meta = verify(path, "dataset")
     compatible(meta)
+    if meta["taxonomy"] != TAXONOMY_VERSION:
+        raise ValueError("New training requires a session-purpose-v2 dataset; prepare a new revision")
     return meta
 
 
@@ -202,7 +202,10 @@ def _predict_bert(
         trust_remote_code=False,
         use_safetensors=True,
     ).to(device)
-    if [model.config.id2label[i] for i in range(len(CATEGORIES))] != list(CATEGORIES):
+    categories = categories_for(metadata["taxonomy"])
+    if model.config.num_labels != len(categories) or [
+        model.config.id2label[i] for i in range(len(categories))
+    ] != list(categories):
         raise ValueError("Saved BERT label order differs")
     tokenizer.truncation_side = metadata["configuration"].get("truncation_side", "right")
     values = bert_probabilities(
@@ -252,13 +255,14 @@ def _prediction_rows(
     rows: Sequence[JsonObject],
     probabilities: Sequence[Sequence[float]],
     configuration: JsonObject,
+    categories: tuple[str, ...] = CATEGORIES,
 ) -> list[Prediction]:
     if len(probabilities) != len(rows):
         raise ValueError("Prediction count mismatch")
     result = []
     for row, values in zip(rows, probabilities, strict=True):
         if (
-            len(values) != len(CATEGORIES)
+            len(values) != len(categories)
             or any(not math.isfinite(value) or not 0 <= value <= 1 for value in values)
             or not math.isclose(sum(values), 1, abs_tol=1e-5)
         ):
@@ -269,8 +273,8 @@ def _prediction_rows(
                 turn_id=row["turn_id"],
                 input_sha256=row["input_sha256"],
                 text_sha256=row["text_sha256"],
-                category=CATEGORIES[max(range(len(values)), key=values.__getitem__)],
-                probabilities=dict(zip(CATEGORIES, values, strict=True)),
+                category=categories[max(range(len(values)), key=values.__getitem__)],
+                probabilities=dict(zip(categories, values, strict=True)),
                 configuration=configuration,
             )
         )
@@ -290,6 +294,7 @@ def predict(
     metadata = verify(model_path, "model")
     compatible(metadata)
     configuration = {
+        "taxonomy": metadata["taxonomy"],
         "family": metadata["family"],
         "artifact_sha256": manifest_hash(model_path),
         "dataset_manifest_sha256": metadata["dataset_manifest_sha256"],
@@ -301,7 +306,7 @@ def predict(
         output = _predict_lightgbm(Path(model_path), rows, metadata, batch_size, device)
     else:
         raise ValueError("Unsupported model family")
-    predictions = _prediction_rows(rows, output.values, configuration)
+    predictions = _prediction_rows(rows, output.values, configuration, categories_for(metadata["taxonomy"]))
     return PredictionResult(
         predictions=predictions,
         metadata={

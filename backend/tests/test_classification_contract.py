@@ -18,7 +18,7 @@ from agentboard.classification import (
 from agentboard.config import Settings
 
 EXPECTED_CATEGORIES = [
-    "writing", "coding", "bug-fixing", "research", "analysis", "creative-media", "guidance", "other",
+    "writing", "coding", "research", "analysis", "creative-media", "guidance", "other",
 ]
 
 
@@ -49,7 +49,7 @@ def test_openapi_declares_typed_request_and_result(client):
     assert schemas["ClassificationRequest"]["additionalProperties"] is False
     category = schemas["ClassificationRequest"]["properties"]["category"]
     assert category["anyOf"] == [{"$ref": "#/components/schemas/PurposeCategory"},
-                                 {"type": "string", "const": "debugging"}]
+                                 {"type": "string", "enum": ["debugging", "bug-fixing"]}]
     assert schemas["ClassificationResult"]["properties"]["category"] == {
         "$ref": "#/components/schemas/PurposeCategory",
     }
@@ -59,12 +59,13 @@ def test_openapi_declares_typed_request_and_result(client):
         assert response == {"$ref": "#/components/schemas/ClassificationResult"}
 
 
-def test_legacy_alias_only_normalizes_at_external_submission_boundary():
+@pytest.mark.parametrize("alias", ["debugging", "bug-fixing"])
+def test_legacy_alias_only_normalizes_at_external_submission_boundary(alias):
     with pytest.raises(ValidationError):
-        ClassificationLabel(category="debugging", reason="Diagnoses a bug.")
-    request = ClassificationRequest(category="debugging", reason="Diagnoses a bug.", model="external-agent")
-    assert request.category is PurposeCategory.DEBUGGING
-    assert request.model_dump(mode="json")["category"] == "bug-fixing"
+        ClassificationLabel(category=alias, reason="Diagnoses a bug.")
+    request = ClassificationRequest(category=alias, reason="Diagnoses a bug.", model="external-agent")
+    assert request.category is PurposeCategory.CODING
+    assert request.model_dump(mode="json")["category"] == "coding"
 
 
 @pytest.mark.parametrize("extra", [{"confidence": 0.9}, {"provider": "dummy"}, {"dummy": True}])

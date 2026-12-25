@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .domain import Timestamp
 from .prompts import render_prompt
 
-TAXONOMY_VERSION = "session-purpose-v1"
+TAXONOMY_VERSION = "session-purpose-v2"
 REPORT_URL = (
     "https://cdn.openai.com/pdf/7ef17d82-96bf-4dd1-9df2-228f7f377a29/"
     "the-state-of-enterprise-ai_2025-report.pdf"
@@ -18,7 +18,6 @@ REPORT_URL = (
 class PurposeCategory(StrEnum):
     WRITING = "writing"
     CODING = "coding"
-    DEBUGGING = "bug-fixing"
     RESEARCH = "research"
     ANALYSIS = "analysis"
     CREATIVE_MEDIA = "creative-media"
@@ -26,18 +25,32 @@ class PurposeCategory(StrEnum):
     OTHER = "other"
 
 
+# Six display names are inspired by the report's page-14 chart. All definitions
+# below, the Other extension, and our classification rules are AgentBoard-authored.
 # Metadata references enum members so category spelling has one source of truth.
 PURPOSES = (
     (PurposeCategory.WRITING, "Writing & communication", "Drafting, editing, summarizing, or translating text."),
-    (PurposeCategory.CODING, "Coding", "Implementing, refactoring, testing, or reviewing software."),
-    (PurposeCategory.DEBUGGING, "Debugging", "Diagnosing or fixing a specific error, failure, or regression."),
-    (PurposeCategory.RESEARCH, "Research & information gathering", "Finding, comparing, or synthesizing information."),
+    (PurposeCategory.CODING, "Coding", "Implementing, refactoring, testing, reviewing, or debugging software, including diagnosing and fixing errors or regressions."),
+    (PurposeCategory.RESEARCH, "Information gathering", "Finding, comparing, or synthesizing information."),
     (PurposeCategory.ANALYSIS, "Analysis & calculations", "Analyzing data, calculating, or interpreting quantitative results."),
     (PurposeCategory.CREATIVE_MEDIA, "Creative media", "Creating or editing images, designs, audio, or video."),
     (PurposeCategory.GUIDANCE, "How-to & procedural guidance", "Explaining how to do something, teaching, or giving advice."),
     (PurposeCategory.OTHER, "Other / unclear", "A purpose outside these categories or insufficient evidence to choose one."),
 )
 CATEGORIES = tuple(category.value for category in PurposeCategory)
+LEGACY_CATEGORIES = ("writing", "coding", "bug-fixing", "research", "analysis", "creative-media", "guidance", "other")
+CATEGORY_ALIASES = {"debugging": "coding", "bug-fixing": "coding"}
+
+
+def categories_for(version: str) -> tuple[str, ...]:
+    """Resolve an explicit contract without reinterpreting archived labels."""
+    if version == TAXONOMY_VERSION:
+        return CATEGORIES
+    if version == "session-purpose-v1":
+        return LEGACY_CATEGORIES
+    raise ValueError("Unsupported classification taxonomy")
+
+
 CLASSIFICATION_PROMPT = render_prompt(
     "session_purpose", categories="\n".join(f"{key}: {definition}" for key, _, definition in PURPOSES),
 )
@@ -66,14 +79,14 @@ Sha256 = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 class ClassificationRequest(ClassificationLabel):
     """External-agent submission; the legacy alias is declared only at this boundary."""
 
-    category: PurposeCategory | Literal["debugging"]
+    category: PurposeCategory | Literal["debugging", "bug-fixing"]
     model: str = Field(min_length=1, max_length=200)
     input_sha256: Sha256 | None = None
 
     @field_validator("category")
     @classmethod
     def normalize_alias(cls, value):
-        return PurposeCategory.DEBUGGING if value == "debugging" else value
+        return PurposeCategory.CODING if value in CATEGORY_ALIASES else value
 
 
 class ClassificationResult(ClassificationLabel):
@@ -107,12 +120,30 @@ def classification_format():
     return {"type": "json_schema", "name": "session_purpose", "strict": True, "schema": classification_schema()}
 
 
-def taxonomy():
+def taxonomy(version: str = TAXONOMY_VERSION):
+    categories_for(version)
+    purposes = list(PURPOSES)
+    attribution = (
+        "Inspired by six task labels shown in OpenAI's 2025 report, page 14. "
+        "Definitions, category boundaries, prompts, and single-label rules are AgentBoard-authored. "
+    )
+    adaptation = (
+        "AgentBoard adds other/unclear and merges its v1 bug-fixing extension into coding in v2. "
+        "The research ID is our stable identifier for Information gathering."
+    )
+    if version == "session-purpose-v1":
+        purposes[1] = ("coding", "Coding", "Implementing, refactoring, testing, or reviewing software.")
+        purposes[2] = ("research", "Research & information gathering", "Finding, comparing, or synthesizing information.")
+        purposes.insert(2, ("bug-fixing", "Debugging", "Diagnosing or fixing a specific error, failure, or regression."))
+        adaptation = (
+            "Historical AgentBoard extensions: separate bug-fixing/debugging and other/unclear categories. "
+            "The research ID and expanded Research display label are AgentBoard choices."
+        )
     return {
-        "version": TAXONOMY_VERSION,
+        "version": version,
         "source_url": REPORT_URL,
         "source_page": 14,
-        "note": "Adapted from the report's task types, with debugging and other added for sessions.",
-        "categories": [{"id": key, "label": label, "description": desc} for key, label, desc in PURPOSES],
-        "aliases": {"debugging": "bug-fixing"},
+        "note": attribution + adaptation + " This does not reproduce OpenAI's classifier or establish its full taxonomy.",
+        "categories": [{"id": key, "label": label, "description": desc} for key, label, desc in purposes],
+        "aliases": CATEGORY_ALIASES if version == TAXONOMY_VERSION else {"debugging": "bug-fixing"},
     }

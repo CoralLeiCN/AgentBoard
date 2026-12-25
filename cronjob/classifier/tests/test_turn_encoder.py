@@ -9,6 +9,7 @@ import pytest
 
 from classifier.artifacts import digest
 from classifier.turn_encoder import (
+    CURRENT_TEACHER,
     MAX_TOKENS,
     TEACHER,
     chronological_split,
@@ -100,6 +101,35 @@ def test_complete_label_join_and_no_metadata_features():
     reference["answers"].pop()
     with pytest.raises(ValueError, match="every target"):
         join_astra(turns, reference)
+
+
+def test_current_astra_reference_requires_high_and_v2():
+    turns, reference = cohort(2)
+    reference.update(reference_configuration=CURRENT_TEACHER, taxonomy_version="session-purpose-v2")
+    assert {r["input_sha256"] for r in join_astra(turns, reference)} == {
+        t["classification_input_sha256"] for t in turns
+    }
+    reference["taxonomy_version"] = "session-purpose-v1"
+    with pytest.raises(ValueError, match="current taxonomy"):
+        join_astra(turns, reference)
+    reference["reference_configuration"] = {**CURRENT_TEACHER, "reasoning_effort": "xhigh"}
+    with pytest.raises(ValueError, match="approved independent Astra reference"):
+        join_astra(turns, reference)
+
+
+def test_legacy_astra_labels_project_without_changing_input_or_split_membership():
+    turns, reference = cohort()
+    original, _ = chronological_split(join_astra(turns, reference))
+    reference["answers"][0]["category"] = "bug-fixing"
+    rows = join_astra(turns, reference)
+    assert rows[0]["category"] == "coding"
+    assert rows[0]["source_category"] == "bug-fixing"
+    assert rows[0]["source_taxonomy"] == "session-purpose-v1"
+    assert rows[0]["input_sha256"] == turns[0]["classification_input_sha256"]
+    projected, _ = chronological_split(rows)
+    assert {s: [r["turn_id"] for r in part] for s, part in original.items()} == {
+        s: [r["turn_id"] for r in part] for s, part in projected.items()
+    }
 
 
 @pytest.mark.parametrize("mutate", ["source", "label", "duplicate", "predecessor", "naive_date", "role"])

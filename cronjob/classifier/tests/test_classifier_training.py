@@ -16,8 +16,8 @@ import train_bert
 import train_lightgbm
 from classifier import data as classifier_data
 from classifier import models
-from classifier.artifacts import read_json, read_rows, verify, write_json, write_rows
-from classifier.cli import record_workspace
+from classifier.artifacts import read_json, read_rows, seal, verify, write_json, write_rows
+from classifier.cli import _compare_predictions, record_workspace
 from classifier.data import (
     connected_groups,
     import_gpt,
@@ -26,7 +26,7 @@ from classifier.data import (
     turn_inputs,
 )
 from classifier.evaluation import compare, metrics
-from classifier.taxonomy import CATEGORIES
+from classifier.taxonomy import CATEGORIES, LEGACY_CATEGORIES, LEGACY_TAXONOMY_VERSION
 from train_bert import BertConfig
 from train_lightgbm import LightGBMConfig
 
@@ -65,6 +65,66 @@ def fixture_dataset(tmp_path):
     output = tmp_path / "dataset"
     prepare(turns, labels, output)
     return output
+
+
+def test_compare_reads_frozen_v1_dataset_and_predictions(tmp_path):
+    dataset = tmp_path / "legacy"
+    dataset.mkdir()
+    target = {
+        **turn_inputs(synthetic_turns(1))[0],
+        "category": "bug-fixing",
+        "label_source": {"kind": "human", "name": "synthetic-reviewer"},
+    }
+    write_rows(dataset / "test.jsonl", [target])
+    seal(
+        dataset,
+        "dataset",
+        taxonomy=LEGACY_TAXONOMY_VERSION,
+        categories=list(LEGACY_CATEGORIES),
+        preprocessing=models.PREPROCESSING,
+    )
+    prediction = {**target, "configuration": {"model": "synthetic"}}
+    predictions = tmp_path / "prediction.jsonl"
+    write_rows(predictions, [prediction])
+
+    result = _compare_predictions(
+        SimpleNamespace(
+            dataset=dataset, prediction=[f"legacy={predictions}"], output=tmp_path / "comparison.json"
+        )
+    )
+
+    assert result["paired_count"] == 1
+    metrics = result["classifiers"]["legacy"]["paired_metrics"]
+    assert metrics["category_order"] == list(LEGACY_CATEGORIES)
+    assert metrics["accuracy"] == 1
+
+
+def test_prepare_preserves_imported_gpt_category_provenance(tmp_path):
+    turns = synthetic_turns(8)
+    rows = import_gpt(
+        {
+            "model": "synthetic",
+            "reasoning_effort": "high",
+            "classifications": [
+                {**turn, "category": "bug-fixing" if i % 2 == 0 else "writing", "reason": "Synthetic task"}
+                for i, turn in enumerate(turns)
+            ],
+        }
+    )
+    write_json(tmp_path / "turns.json", turns)
+    write_rows(tmp_path / "labels.jsonl", rows)
+    output = tmp_path / "dataset"
+    prepare(tmp_path / "turns.json", tmp_path / "labels.jsonl", output, allow_gpt_labels=True)
+
+    prepared = [
+        row for name in ("train", "validation", "test") for row in read_rows(output / f"{name}.jsonl")
+    ]
+    assert len(prepared) == len(turns)
+    coding = [row for row in prepared if row["category"] == "coding"]
+    assert len(coding) == 4
+    assert {(row["source_category"], row["source_taxonomy"]) for row in coding} == {
+        ("bug-fixing", LEGACY_TAXONOMY_VERSION)
+    }
 
 
 def test_preparation_is_reproducible_grouped_complete_and_lossless(tmp_path):
@@ -129,7 +189,7 @@ def test_invalid_splits_fail(ratios):
         split_rows([], ratios=ratios)
 
 
-def test_small_eight_class_dataset_keeps_coverage_with_flexible_splits(tmp_path):
+def test_small_seven_class_dataset_keeps_coverage_with_flexible_splits(tmp_path):
     turns = tmp_path / "turns.json"
     labels = tmp_path / "labels.jsonl"
     write_json(turns, synthetic_turns(10))
@@ -143,16 +203,18 @@ def test_small_eight_class_dataset_keeps_coverage_with_flexible_splits(tmp_path)
     output = tmp_path / "dataset"
     meta = prepare(turns, labels, output)
     parts = {name: read_rows(output / f"{name}.jsonl") for name in ("train", "validation", "test")}
-    assert {name: len(part) for name, part in parts.items()} == {"train": 8, "validation": 1, "test": 1}
+    assert {name: len(part) for name, part in parts.items()} == {"train": 7, "validation": 1, "test": 1}
     assert {row["category"] for row in parts["train"]} == set(CATEGORIES)
     assert sorted(row["turn_id"] for part in parts.values() for row in part) == sorted(
         r["turn_id"] for r in rows
     )
-    assert len({row["session_id"] for part in parts.values() for row in part}) == 10
+    assert len({row["session_id"] for part in parts.values() for row in part}) == len(categories)
     assert meta["requested_ratios"] == [0.7, 0.15, 0.15]
-    assert meta["actual_ratios"] == {"train": 0.8, "validation": 0.1, "test": 0.1}
+    assert meta["actual_ratios"] == {"train": 7 / 9, "validation": 1 / 9, "test": 1 / 9}
     assert meta["split_algorithm"] == "coverage-adaptive-groups-v2"
-    assert split_rows(list(reversed(rows))) == parts
+    assert {s: [r["turn_id"] for r in p] for s, p in split_rows(list(reversed(rows))).items()} == {
+        s: [r["turn_id"] for r in p] for s, p in parts.items()
+    }
 
 
 def test_split_rejects_genuinely_impossible_training_coverage():
@@ -166,10 +228,10 @@ def test_split_rejects_genuinely_impossible_training_coverage():
 def test_split_checks_feasibility_when_sampled_orders_miss_valid_partitions(monkeypatch):
     inputs = turn_inputs(synthetic_turns(10))
     rows = [
-        {**row, "category": category, "session_id": "session-0" if i < 8 else f"session-{i}"}
+        {**row, "category": category, "session_id": "session-0" if i < len(CATEGORIES) else f"session-{i}"}
         for i, (row, category) in enumerate(zip(inputs, [*CATEGORIES, "coding", "writing"]))
     ]
-    # Every sampled ordering reserves the only group containing all eight classes
+    # Every sampled ordering reserves the only group containing all seven classes
     # for a holdout. A deterministic feasibility check must still find the solution.
     monkeypatch.setattr(classifier_data.random.Random, "shuffle", lambda self, order: None)
     parts = split_rows(rows)
@@ -275,7 +337,7 @@ def test_comparison_preserves_denominators_and_uses_common_subset(tmp_path):
 def test_metrics_known_confusion_and_invalid_probabilities(tmp_path):
     result = metrics(["coding", "coding", "writing"], ["coding", "writing", "writing"])
     assert result["accuracy"] == 2 / 3
-    assert result["macro_f1"] == pytest.approx((2 / 3 + 2 / 3) / 8)
+    assert result["macro_f1"] == pytest.approx((2 / 3 + 2 / 3) / 7)
     data = fixture_dataset(tmp_path)
     targets = read_rows(data / "test.jsonl")
     rows = [

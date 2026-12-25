@@ -46,6 +46,35 @@ def test_model_categories_persist_and_filter(client, imported, category):
     assert client.get(f"/api/v1/sessions/{imported}").json()["classification"] == label
 
 
+def test_merged_coding_filter_preserves_historical_saved_result(client):
+    store = client.app.state.store
+    old = {"category": "bug-fixing", "taxonomy_version": "session-purpose-v1", "reason": "Fix a failure", "model": "saved"}
+    for sid, label in (("legacy", old), ("current", {**old, "category": "coding", "taxonomy_version": TAXONOMY_VERSION})):
+        conversation(store, sid)
+        store.classify(sid, label)
+    for category in ("coding", "bug-fixing", "debugging"):
+        assert client.get("/api/v1/sessions", params={"category": category}).json()["total"] == 2
+    assert client.get("/api/v1/sessions/legacy").json()["classification"] == old
+
+
+def test_taxonomy_versions_keep_legacy_review_labels():
+    from agentboard.classification import taxonomy
+
+    current = taxonomy()
+    assert current["version"] == "session-purpose-v2"
+    assert {c["id"]: c["label"] for c in current["categories"]} == {
+        "writing": "Writing & communication", "coding": "Coding", "research": "Information gathering",
+        "analysis": "Analysis & calculations", "creative-media": "Creative media",
+        "guidance": "How-to & procedural guidance", "other": "Other / unclear",
+    }
+    assert current["aliases"] == {"debugging": "coding", "bug-fixing": "coding"}
+    legacy = taxonomy("session-purpose-v1")
+    assert len(legacy["categories"]) == 8
+    assert legacy["categories"][2]["id"] == "bug-fixing"
+    with pytest.raises(ValueError, match="Unsupported"):
+        taxonomy("unknown")
+
+
 def test_shared_input_order_source_hash_and_truncation(client):
     store = client.app.state.store
     conversation(store, "ordered", "First request")
@@ -161,7 +190,7 @@ def test_external_agent_taxonomy_input_and_legacy_alias(client, imported):
     })
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["category"] == "bug-fixing"
+    assert result["category"] == "coding"
     assert result["provenance"] == "externally_asserted"
     assert result["input_sha256"] == context["input_sha256"]
     assert client.get("/api/v1/sessions?category=debugging").json()["total"] == 1
@@ -184,7 +213,7 @@ def test_classification_through_openai_compatible_http(client, imported, monkeyp
             "model": "configured-model", "choices": [{
                 "index": 0, "finish_reason": "stop", "message": {
                     "role": "assistant",
-                    "content": '{"category":"bug-fixing","reason":"Fixes the checkout rounding regression."}',
+                    "content": '{"category":"coding","reason":"Fixes the checkout rounding regression."}',
                 },
             }],
         })
@@ -197,7 +226,7 @@ def test_classification_through_openai_compatible_http(client, imported, monkeyp
     response = client.post(f"/api/v1/sessions/{imported}/classify")
     assert response.status_code == 200, response.text
     assert response.json()["dummy"] is False
-    assert response.json()["category"] == "bug-fixing"
+    assert response.json()["category"] == "coding"
     assert len(requests) == 1
     assert requests[0].url.path == "/v1/chat/completions"
     body = json.loads(requests[0].content)

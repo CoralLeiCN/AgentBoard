@@ -782,8 +782,11 @@ class Store:
         if category == "unclassified":
             where += " AND classification IS NULL AND producer IS NOT 'agentboard'"
         elif category:
-            where += " AND json_extract(classification,'$.category')=?"
-            args.append("bug-fixing" if category == "debugging" else category)
+            if category in {"coding", "bug-fixing", "debugging"}:
+                where += " AND json_extract(classification,'$.category') IN ('coding','bug-fixing','debugging')"
+            else:
+                where += " AND json_extract(classification,'$.category')=?"
+                args.append(category)
         with self.connect() as db:
             db.execute("BEGIN")
             identity_counts = dict(db.execute("SELECT identity_kind,count(*) FROM sessions GROUP BY identity_kind"))

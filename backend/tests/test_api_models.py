@@ -54,7 +54,7 @@ def test_timeline_filters_before_pagination(client):
 
 def test_dummy_classification_is_labeled_and_filterable(client, imported):
     result = client.post(f"/api/v1/sessions/{imported}/classify").json()
-    assert result["dummy"] is True and result["category"] == "bug-fixing"
+    assert result["dummy"] is True and result["category"] == "coding"
     assert result["content_origin"] == "inferred"
     assert client.get("/api/v1/sessions?category=bug-fixing").json()["total"] == 1
     assert client.get("/api/v1/sessions?category=writing").json()["total"] == 0

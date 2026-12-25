@@ -6,7 +6,7 @@ This is agreement with saved independent Astra xhigh labels, not human-verified 
 
 ## Matched cohort and selection
 
-All models use 1,011 training, 173 validation and 247 test turns in chronological whole-session/fork groups. Related groups stay together; this does not guarantee disjoint timestamp windows. Inputs put the target turn before its immediate predecessor, use the same markers, and right-truncate at 8,192 tokens. All eight categories contribute to macro-F1, including zero-F1 categories. Creative-media has four training examples and one in each holdout.
+All models use 1,011 training, 173 validation and 247 test turns in chronological whole-session/fork groups. Related groups stay together; this does not guarantee disjoint timestamp windows. Inputs put the target turn before its immediate predecessor, use the same markers, and right-truncate at 8,192 tokens. The recorded training metrics average over all eight `session-purpose-v1` categories, including zero-F1 categories. Creative-media has four training examples and one in each holdout.
 
 UltraBERT uses a different tokenizer from ModernBERT. Membership, labels and full serialized text match; retained token IDs differ between tokenizer families. UltraBERT's single-sequence layout has a BOS prefix; ModernBERT uses CLS/SEP boundaries. The two UltraBERT sizes have identical tokenizer files and retained tokens. Seven UltraBERT training inputs truncate; none in validation or test do. Three empty training targets remain included.
 
@@ -81,9 +81,55 @@ The recommended optimizer selects seed 42 / epoch 5. Test macro-F1 rises by 0.00
 
 Training took 45.27 minutes for the three new runs, excluding initial loads, smoke and final evaluation. All three complete five epochs. The original settings, all five original runs and checkpoints remain separate; 158 original files were verified unchanged. All 146 new artifact hashes were independently checked after completion.
 
+## Inference on 778 newer turns
+
+The October results and diagnosis below use the native eight-category taxonomy. For agreement after merging Bug-fixing into Coding across all three checkpoints, see the [seven-label summary](turn-classifier-run.md#recalculated-summary-report).
+
+**Completed 23 October 2026, using data through 21 October.** The three saved selected checkpoints each classified the same 778 new eligible turns, without retraining or reselection. Agreement with saved Astra xhigh labels is 61.05% for 150M, 63.75% for original 380M and 65.30% for recommended-optimizer 380M; macro-F1 is 0.5010, 0.5164 and 0.5411 respectively. All three have lower agreement than both frozen ModernBERT checkpoints and the seven GPT comparators on this cohort. This differs from the historical 247-turn test results above and does not establish a general model ranking or explain the change across cohorts.
+
+The [new-turn execution record](turn-classifier-run.md#ultrabert-on-the-same-778-turns) owns the full comparison table, tokenization differences, execution measurements, verification and archive references. All 2,334 predictions are retained, checkpoint hashes passed before/after checks, and saved outputs reproduce without model calls. Historical training results remain unchanged.
+
+### Category disagreements on newer turns
+
+**Analyzed 23 October 2026 from saved predictions; no new model calls.** Most of UltraBERT's agreement deficit to ModernBERT Large comes from **109 monitoring turns in one session using the same automation instructions**. Those turns contribute 91 of the 150M's 104 fewer matches, 77 of original 380M's 83 fewer matches, and 65 of recommended 380M's 71 fewer matches (87.50%, 92.77% and 91.55% of each net deficit). These repeated tasks represent 14.01% of the 778-turn cohort. Full input texts differ in reported state, assistant responses and predecessor context; they are not 109 identical classifier inputs.
+
+The table counts matches within each **Astra-assigned category**. Precision and F1, full confusion matrices and paired outcomes are retained in the private diagnostic report.
+
+| Astra category | Turns | UltraBERT 150M | 380M original | 380M recommended | ModernBERT Large |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| other | 162 | 31 | 22 | 43 | 127 |
+| analysis | 64 | 25 | 48 | 41 | 25 |
+| coding | 222 | 194 | 202 | 200 | 208 |
+| writing | 104 | 78 | 86 | 87 | 69 |
+| research | 106 | 75 | 79 | 72 | 78 |
+| guidance | 78 | 46 | 37 | 40 | 48 |
+| bug-fixing | 41 | 26 | 22 | 25 | 24 |
+| creative-media | 1 | 0 | 0 | 0 | 0 |
+
+The largest confusion is **other → analysis** for both 380M checkpoints: 102 original and 88 recommended, versus four for ModernBERT Large. For 150M it is **other → bug-fixing**, affecting 101 turns, versus three for Large. The recommended checkpoint has 84 fewer matches than Large within `other`, partly offset by 18 more in writing and 16 more in analysis. Its analysis recall is higher, but its analysis precision is only 29.93% versus Large's 64.10%, because it assigns that label to many Astra-`other` turns. The 150M assigns bug-fixing 173 times with 26 Astra matches (15.03% precision); Large assigns it 37 times with 24 matches (64.86%).
+
+On the 109 monitoring turns, Astra uses `other` 93 times and `analysis` 16 times. Original 380M assigns `analysis` to all 109; recommended 380M uses analysis 97 times and other 12 times; 150M uses bug-fixing 107 times and other twice. ModernBERT Large assigns `other` to all 109. The seven other GPT configurations also vary: GPT-6 Sol calls all 109 analysis, while GPT-6 Luna low calls 108 other. Spot checks of task text and saved Astra reasons show a boundary between routine operational status reporting and interpreting progress metrics. The repeated instruction template is constant, but the complete inputs vary, so this does not establish contradictory labels for identical inputs or human-verified correctness. The 150M's bug-fixing assignments are especially difficult to reconcile with the inspected monitoring requests, which prohibit changing the running pipeline.
+
+| Configuration | Monitoring turns: matches / 109 | Remaining turns: matches / 669 | Remaining agreement |
+| --- | ---: | ---: | ---: |
+| UltraBERT 150M | 2 | 473 | 70.70% |
+| UltraBERT 380M original | 16 | 480 | 71.75% |
+| UltraBERT 380M recommended | 28 | 480 | 71.75% |
+| ModernBERT Large | 93 | 486 | 72.65% |
+
+This **post-hoc sensitivity check** reduces each 380M's gap to Large to six matches, or 0.90 percentage points. Excluding the entire monitoring session instead leaves 635 turns: recommended 380M matches 461 (72.60%) and Large 467 (73.54%). These exclusions diagnose concentration; the official 778-turn scores remain unchanged. The recommended checkpoint's 12-match advantage over original 380M comes entirely from the monitoring slice; both match 480 remaining turns.
+
+Secondary disagreements include **guidance → research** (18, 31 and 27 for the three UltraBERT checkpoints, versus 20 for Large). Inspected cases include requests for explanations, field meanings and practical advice, where information gathering and guidance overlap. UltraBERT is stronger on writing recall here: Large maps 22 Astra-writing turns to coding, versus 13, five and four for UltraBERT. Spot checks include documentation-only changes described using software terminology. All four models miss the sole creative-media reference example; that category cannot support a broad conclusion.
+
+The input/task mix has changed: none of the earlier 1,915 targets contains the literal `<heartbeat>` marker in target user content, while 109 newly added targets do. The [recorded frozen-cohort counts](turn-classifier-run.md#frozen-data-and-measured-truncation) include only 50 `other` examples in 1,011 training turns (4.95%) and 26 in 247 test turns (10.53%), versus 162/778 (20.82%) now. This supports a task-mix shift and an underrepresented boundary as plausible explanations, but both encoder families shared that training cohort; it does not explain the architectural or optimization mechanism by itself. Token truncation cannot explain the observed disagreement count: the only truncated input agrees with Astra for all five encoders, and checkpoint/input integrity checks passed.
+
+Before changing training, the proposed next step is to review the monitoring category boundary with human labels, then evaluate by session/task template as well as by turn. Any retraining or context ablation should preserve the current results and use separate evaluation data. These are proposals; no relabeling, retraining or ablation was performed.
+
+Diagnostic archive pins comparison archive and the source dataset. It retains exact slice membership, private review examples, all category metrics and standalone analysis. Forty source/dependency bundles verified; all 13 saved models reproduce their original full-cohort metrics. Four synthetic boundary cases, independent matrix/paired-count checks and byte-identical replay of all three outputs passed. Documentation links, table arithmetic and `git diff --check` passed. Application/UI/provider/schema checks were not repeated for this offline results-only analysis.
+
 ## Portable workflow
 
-The committed scripts generalize the preserved experiment snapshots; the historical results above were produced by those snapshots, not by rerunning training after this PR refactor. Existing ModernBERT defaults remain unchanged.
+The October experiment used the archived scripts and eight-label dataset. For new training, prepare a sealed `session-purpose-v2` cohort before retokenizing it for UltraBERT. Retokenization carries the source taxonomy into the output dataset. See the [classifier version requirements](../cronjob/classifier/README.md#taxonomy-versions).
 
 [download_ultrabert.py](../cronjob/classifier/download_ultrabert.py) explicitly downloads the allowlisted 150M or 380M revision and records file hashes. [prepare_ultrabert.py](../cronjob/classifier/prepare_ultrabert.py) retokenizes a sealed encoder dataset, preserving row order, identities, labels, full text, split assignment and complete source files. For example, a synthetic frozen `coding` row stays in the same split with the same text/source hashes while its token IDs and effective-input hash change. Missing or changed frozen text fails; no new split or labels are generated.
 
@@ -102,7 +148,7 @@ When `--archive-home` is supplied, new UltraBERT archives retain that Dockerfile
 # Only this public download stage needs network access.
 python download_ultrabert.py --model-id dmis-lab/UltraBERT-380M --output /experiment/model
 # Remaining commands run with --network none and local volumes.
-python prepare_ultrabert.py --source /frozen/dataset --model /experiment/model --output /experiment/dataset
+python prepare_ultrabert.py --source /frozen/dataset-v2 --model /experiment/model --output /experiment/dataset
 python train_ultrabert.py --dataset /experiment/dataset --model /experiment/model \
   --output /experiment/recommended --recipe recommended --learning-rate 1e-5 --mode train \
   --attention flash_attention_2 --microbatch 8 --no-gradient-checkpointing \

@@ -14,8 +14,8 @@ from uuid import uuid4
 
 from . import embedding_similarity
 from .archive import Archive, atomic_json, checked, encoded, identifier, locked, now, safe_name
-from .coverage_analysis import CATEGORIES, calculate, identity, source_configurations
 from .coverage_analysis import VERSION as COVERAGE_VERSION
+from .coverage_analysis import calculate, categories_for, identity, source_configurations
 from .embedding_similarity import EmbeddingConfig
 
 VERSION = "dataset-curation-v2"
@@ -143,6 +143,8 @@ def build_workspace(
     reference = recipe["reference_configuration"]
     coverage = calculate({"format_version": COVERAGE_VERSION, "targets": targets, "sources": sources})
     configurations = source_configurations(sources)
+    if any(config["taxonomy"] != reference["taxonomy"] for config, _ in configurations):
+        raise ValueError("Curation requires one taxonomy; convert labels in a separate saved revision first")
     if not any(config == reference for config, _ in configurations):
         raise ValueError("Reference configuration is absent or ambiguous")
     maps = [{identity(row): (row, label) for row, label in labels} for _, labels in configurations]
@@ -266,7 +268,7 @@ def _apply_turn_decision(
     row = rows[selected]
     if action == "verify":
         category = decision.get("category")
-        if category not in CATEGORIES:
+        if category not in categories_for(workspace["recipe"]["reference_configuration"]["taxonomy"]):
             raise ValueError("Unknown category")
         row["label"] = {"status": "verified", "category": category, **review}
     elif action == "reopen_label":
@@ -337,21 +339,22 @@ class CurationStore:
         recipe = json.loads(self.archive.resolve(ref).read_bytes())
         if recipe.get("format_version") != COVERAGE_VERSION:
             raise ValueError("Unsupported current coverage recipe")
+        requested = pointers.get("comparison_reference", DEFAULT_REFERENCE)
+        match_keys = (
+            requested if "comparison_reference" in pointers else ("model", "reasoning_effort", "taxonomy")
+        )
         available = [
             entry["configuration"]
             for entry in coverage["classifiers"]
-            if all(
-                entry["configuration"].get(key) == DEFAULT_REFERENCE[key]
-                for key in ("model", "reasoning_effort", "taxonomy")
-            )
+            if all(entry["configuration"].get(key) == requested[key] for key in match_keys)
         ]
-        if DEFAULT_REFERENCE in available:
-            reference = DEFAULT_REFERENCE
+        if requested in available:
+            reference = requested
         elif len(available) == 1:
             reference = available[0]
         else:
             raise ValueError(
-                "Current coverage has no unambiguous Sol xhigh reference; provide an explicit curation recipe"
+                "Current coverage has no unambiguous selected reference; provide an explicit curation recipe"
             )
         return {
             **recipe,

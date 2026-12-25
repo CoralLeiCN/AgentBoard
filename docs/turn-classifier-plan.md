@@ -10,7 +10,7 @@ The user authorized implementation and training on 2026-09-29. The Base and subs
 | --- | --- |
 | Prediction unit | One recorded target turn, including its human inputs and recorded assistant text. |
 | Supervision | All usable saved GPT-6 Astra `xhigh`, independent, turn labels across the experiment's splits. |
-| Categories | The eight IDs and definitions in the existing [purpose taxonomy](session-purpose.md#categories), `session-purpose-v1`. |
+| Categories | The historical eight IDs in `session-purpose-v1`, including separate `coding` and `bug-fixing`. Future work uses the [v2 taxonomy](session-purpose.md#categories); completed v1 runs retain their original contract. |
 | Input scope | The complete normalized target turn and immediately preceding turn, before the encoder's explicit truncation. |
 | Initial model | `answerdotai/ModernBERT-base` with its standard sequence-classification head. |
 | Authorized follow-up | `answerdotai/ModernBERT-large`, preserving the frozen data and optimizer comparison; benchmark speed within 80 GB. |
@@ -39,7 +39,7 @@ Read-only checks on 2026-09-29 verified the selected dataset and reference artif
 
 These are Model-generated labels, not human adjudications. The exact historical rubric and input-building code were inspected. They classify the target's intended outcome; preceding context only resolves references and short follow-ups. Other models' answers and later turns are excluded.
 
-Resolve the private machine archive through `~/.agentboard/data/experiments/sync/current-classification.json`: `dataset` selects the turn array, `reference_answers` selects Astra's answers, and `comparison_reference` identifies the model configuration. This navigation is mutable; freeze its pinned references and verify their manifest/artifact hashes before use. Resolve the reference's source-result dependency and retain the archived classification prompt. Never execute archived scripts merely to read results.
+The original GPT-6 Astra xhigh experiment uses its archived source pins. For new preparation, `~/.agentboard/data/experiments/sync/current-classification.json` points to the turn array, reference answers and model configuration. The selected reference is GPT-6.2 Astra high under `session-purpose-v2`. Freeze the pointers and verify their manifest and artifact hashes before use. Resolve the reference's source-result dependency and retain the archived classification prompt. Never execute archived scripts merely to read results.
 
 Record exact source references in private run artifacts, not repository documentation. A changed navigation file must not silently change a prepared experiment. Original archives, saved answers and prior experiment manifests remain immutable. Tokenizer lengths, truncation and Spark resources were subsequently measured; see the [execution record](turn-classifier-run.md). Language distribution remains unmeasured.
 
@@ -54,7 +54,7 @@ Record exact source references in private run artifacts, not repository document
 | `messages[].role`, `messages[].content` | Preserve normalized conversational text and message order. |
 | `previous_turn_index` | Resolve the immediately preceding turn. Null means no preceding context. A non-null unresolved or cross-session reference is an error. |
 | `started_at` | Parse and normalize RFC 3339 timestamps to UTC for chronological grouping. Missing/invalid values are reported, never replaced with zero or file modification time. |
-| `answers[].category` | One supervised class from the unchanged eight-category taxonomy. |
+| `answers[].category` | One of the eight native `session-purpose-v1` labels used to train these checkpoints. |
 | `answers[].reason` | Retain for audit only; never include in training or inference input. |
 
 Require exactly one usable Astra answer per selected target. Reject duplicate/conflicting answers, unsupported categories and mismatched input hashes before training. Preserve empty targets explicitly; distinguish an empty message list from a missing or malformed field. Report invalid records and resolve them rather than silently changing the experiment denominator. Preserve all source text and raw rollout events; model input preparation does not rewrite the archives.

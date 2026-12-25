@@ -9,17 +9,19 @@ from collections.abc import Mapping, Sequence
 from .artifacts import digest
 from .contracts import JsonObject
 from .data import index_rows, validate_inputs, validate_label
-from .taxonomy import CATEGORIES
+from .taxonomy import CATEGORIES, TAXONOMY_VERSION, categories_for
 
 
-def metrics(truth: Sequence[str], predicted: Sequence[str]) -> JsonObject:
+def metrics(
+    truth: Sequence[str], predicted: Sequence[str], categories: Sequence[str] = CATEGORIES
+) -> JsonObject:
     if len(truth) != len(predicted):
         raise ValueError("Metric arrays must have equal lengths")
-    matrix = [[0] * len(CATEGORIES) for _ in CATEGORIES]
+    matrix = [[0] * len(categories) for _ in categories]
     for actual, guess in zip(truth, predicted):
-        matrix[CATEGORIES.index(actual)][CATEGORIES.index(guess)] += 1
+        matrix[categories.index(actual)][categories.index(guess)] += 1
     per_class = {}
-    for i, category in enumerate(CATEGORIES):
+    for i, category in enumerate(categories):
         tp, support = matrix[i][i], sum(matrix[i])
         called = sum(row[i] for row in matrix)
         precision = tp / called if called else 0.0
@@ -33,23 +35,26 @@ def metrics(truth: Sequence[str], predicted: Sequence[str]) -> JsonObject:
     n = len(truth)
     return {
         "count": n,
-        "accuracy": sum(matrix[i][i] for i in range(len(CATEGORIES))) / n if n else None,
-        "macro_f1": sum(v["f1"] for v in per_class.values()) / len(CATEGORIES) if n else None,
+        "accuracy": sum(matrix[i][i] for i in range(len(categories))) / n if n else None,
+        "macro_f1": sum(v["f1"] for v in per_class.values()) / len(categories) if n else None,
         "weighted_f1": sum(v["f1"] * v["support"] for v in per_class.values()) / n if n else None,
         "per_class": per_class,
-        "category_order": list(CATEGORIES),
+        "category_order": list(categories),
         "confusion_matrix": matrix,
         "zero_division": 0,
-        "macro_policy": "all eight categories, including zero-support categories",
+        "macro_policy": f"all {len(categories)} categories, including zero-support categories",
     }
 
 
-def valid_prediction(row: JsonObject) -> bool:
-    if row.get("error") or row.get("prompt_compliance_errors") or row.get("category") not in CATEGORIES:
+def valid_prediction(row: JsonObject, taxonomy: str = TAXONOMY_VERSION) -> bool:
+    categories = categories_for(taxonomy)
+    if row.get("configuration", {}).get("taxonomy", taxonomy) != taxonomy:
+        return False
+    if row.get("error") or row.get("prompt_compliance_errors") or row.get("category") not in categories:
         return False
     probabilities = row.get("probabilities")
     if probabilities is not None:
-        if not isinstance(probabilities, dict) or set(probabilities) != set(CATEGORIES):
+        if not isinstance(probabilities, dict) or set(probabilities) != set(categories):
             return False
         if any(
             type(v) not in (int, float) or not math.isfinite(v) or v < 0 or v > 1
@@ -58,15 +63,23 @@ def valid_prediction(row: JsonObject) -> bool:
             return False
         if not math.isclose(sum(probabilities.values()), 1, abs_tol=1e-5):
             return False
-        if max(CATEGORIES, key=probabilities.get) != row["category"]:
+        if max(categories, key=probabilities.get) != row["category"]:
             return False
     return True
 
 
-def compare(targets: list[JsonObject], predictions: Mapping[str, list[JsonObject]]) -> JsonObject:
+def compare(
+    targets: list[JsonObject],
+    predictions: Mapping[str, list[JsonObject]],
+    *,
+    taxonomy: str = TAXONOMY_VERSION,
+) -> JsonObject:
+    categories = categories_for(taxonomy)
     validate_inputs(targets)
     target_map = index_rows(targets)
-    if not targets or any(not validate_label(row) for row in targets):
+    if not targets or any(
+        row.get("taxonomy", taxonomy) != taxonomy or not validate_label(row, categories) for row in targets
+    ):
         raise ValueError("Evaluation requires nonempty targets with valid reference labels")
     if not predictions:
         raise ValueError("Provide at least one named prediction file")
@@ -91,7 +104,7 @@ def compare(targets: list[JsonObject], predictions: Mapping[str, list[JsonObject
                 status = "changed_input"
             elif row.get("text_sha256", target["text_sha256"]) != target["text_sha256"]:
                 status = "changed_text"
-            elif not valid_prediction(row):
+            elif not valid_prediction(row, taxonomy):
                 status = "invalid"
             else:
                 status = "available"
@@ -108,13 +121,13 @@ def compare(targets: list[JsonObject], predictions: Mapping[str, list[JsonObject
             "outside_requested_subset": [list(key) for key in sorted(set(saved) - set(target_map))],
             "configuration": rows[0]["configuration"] if rows else None,
             "available_metrics": metrics(
-                [target_map[k]["category"] for k in keys], [matched[k] for k in keys]
+                [target_map[k]["category"] for k in keys], [matched[k] for k in keys], categories
             ),
         }
     common = sorted(set.intersection(*(set(rows) for rows in available.values())))
     for name, matched in available.items():
         reports[name]["paired_metrics"] = metrics(
-            [target_map[k]["category"] for k in common], [matched[k] for k in common]
+            [target_map[k]["category"] for k in common], [matched[k] for k in common], categories
         )
     kinds = sorted({r["label_source"]["kind"] for r in targets})
     sources = Counter((r["label_source"]["kind"], r["label_source"]["name"]) for r in targets)
