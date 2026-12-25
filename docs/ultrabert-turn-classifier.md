@@ -125,7 +125,7 @@ The input/task mix has changed: none of the earlier 1,915 targets contains the l
 
 Before changing training, the proposed next step is to review the monitoring category boundary with human labels, then evaluate by session/task template as well as by turn. Any retraining or context ablation should preserve the current results and use separate evaluation data. These are proposals; no relabeling, retraining or ablation was performed.
 
-Diagnostic archive pins comparison archive and the source dataset. It retains exact slice membership, private review examples, all category metrics and standalone analysis. Forty source/dependency bundles verified; all 13 saved models reproduce their original full-cohort metrics. Four synthetic boundary cases, independent matrix/paired-count checks and byte-identical replay of all three outputs passed. Documentation links, table arithmetic and `git diff --check` passed. Application/UI/provider/schema checks were not repeated for this offline results-only analysis.
+The diagnostic archive pins the comparison archive and source dataset. It retains exact slice membership, private review examples, all category metrics and standalone analysis. Forty source/dependency bundles verified; all 13 saved models reproduce their original full-cohort metrics. Four synthetic boundary cases, independent matrix/paired-count checks and byte-identical replay of all three outputs passed. Documentation links, table arithmetic and `git diff --check` passed. Application/UI/provider/schema checks were not repeated for this offline results-only analysis.
 
 ## Portable workflow
 
