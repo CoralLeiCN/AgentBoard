@@ -10,4 +10,4 @@ Edit the template to change instructions. Category IDs, definitions, and the gen
 
 For another prompt, add a `.txt` file here, call `render_prompt("filename_without_extension", variable=value)`, and add it to the table above. Pass transcripts separately as message content, as classification already does.
 
-The classification prompt renders when its module imports; restart the running server after editing it. `prompt_sha256` records the rendered text sent to the model. Existing saved labels keep their original hashes until explicitly reclassified. Moving the current prompt here preserves its rendered text and hash. See [session purpose classification](../../../docs/session-purpose.md) for behavior and validation.
+The classification prompt renders when its module imports; restart the running server after editing it. `prompt_sha256` records the rendered text sent to the model. Existing saved labels keep their original hashes until explicitly reclassified. The v2 prompt includes bug fixes under Coding and describes the `research` ID as information gathering. See [session purpose classification](../../../docs/session-purpose.md) for behavior and validation.

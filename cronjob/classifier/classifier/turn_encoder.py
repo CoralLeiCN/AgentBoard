@@ -10,12 +10,13 @@ from typing import Any
 
 from .artifacts import digest
 from .data import identity, messages
-from .taxonomy import CATEGORIES
+from .taxonomy import CATEGORIES, LEGACY_TAXONOMY_VERSION, TAXONOMY_VERSION, categories_for, project_category
 
 PREPROCESSING = "target-first-markers-right-8192-v1"
 MAX_TOKENS = 8192
 SPLITS = ("train", "validation", "test")
 TEACHER = {"execution": "independent", "model": "gpt-6-astra", "reasoning_effort": "xhigh"}
+CURRENT_TEACHER = {"execution": "independent", "model": "gpt-6.2-astra", "reasoning_effort": "high"}
 
 
 def source_hash(target: list, preceding: list) -> str:
@@ -66,8 +67,13 @@ def utc(value: str) -> datetime:
 
 
 def join_astra(turns: list[dict], reference: dict) -> list[dict]:
-    if reference.get("reference_configuration") != TEACHER:
-        raise ValueError("Expected the independent GPT-6 Astra xhigh reference")
+    configuration = reference.get("reference_configuration")
+    if configuration not in (TEACHER, CURRENT_TEACHER):
+        raise ValueError("Expected an approved independent Astra reference")
+    source_taxonomy = reference.get("taxonomy_version", LEGACY_TAXONOMY_VERSION)
+    if configuration == CURRENT_TEACHER and source_taxonomy != TAXONOMY_VERSION:
+        raise ValueError("GPT-6.2 Astra high requires the current taxonomy")
+    source_categories = categories_for(source_taxonomy)
     indices, answers, keys = {}, {}, set()
     for turn in turns:
         idx = turn.get("index")
@@ -82,7 +88,7 @@ def join_astra(turns: list[dict], reference: dict) -> list[dict]:
         indices[idx], keys = turn, keys | {key}
     for answer in reference["answers"]:
         key = (answer["original_codex_session_id"], answer["original_codex_turn_id"])
-        if key in answers or answer.get("category") not in CATEGORIES:
+        if key in answers or answer.get("category") not in source_categories:
             raise ValueError("Duplicate or invalid Astra answer")
         answers[key] = answer
     if set(answers) != keys:
@@ -117,7 +123,9 @@ def join_astra(turns: list[dict], reference: dict) -> list[dict]:
                     "source_host": turn.get("source_host", "unknown"),
                     "target_turn": target,
                     "preceding_turn_context": preceding,
-                    "category": answer["category"],
+                    "category": project_category(answer["category"], source_taxonomy),
+                    "source_category": answer["category"],
+                    "source_taxonomy": source_taxonomy,
                     "input_sha256": checksum,
                 }
             )

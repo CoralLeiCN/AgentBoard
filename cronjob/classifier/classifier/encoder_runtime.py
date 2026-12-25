@@ -5,14 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 
 from .artifacts import manifest_hash, read_json, sha256, verify
-from .taxonomy import CATEGORIES, TAXONOMY_VERSION
+from .taxonomy import CATEGORIES, categories_for
 from .turn_encoder import MAX_TOKENS, PREPROCESSING, tokenize
 from .ultrabert import MODELS as ULTRABERT_MODELS
 from .ultrabert import verify_source as verify_ultrabert_source
 
 
 def load_model(
-    path: Path, device: str, *, fresh: bool = False, attention: str = "sdpa", base_model: dict | None = None
+    path: Path,
+    device: str,
+    *,
+    fresh: bool = False,
+    attention: str = "sdpa",
+    base_model: dict | None = None,
+    categories: tuple[str, ...] = CATEGORIES,
 ):
     if attention not in ("sdpa", "flash_attention_2"):
         raise ValueError("Unsupported encoder attention backend")
@@ -37,11 +43,13 @@ def load_model(
     elif config.model_type != "modernbert" or config.max_position_embeddings != MAX_TOKENS:
         raise ValueError("Expected ModernBERT with 8192 positions")
     if fresh:
-        config.num_labels = len(CATEGORIES)
-        config.id2label = dict(enumerate(CATEGORIES))
-        config.label2id = {c: i for i, c in enumerate(CATEGORIES)}
+        config.num_labels = len(categories)
+        config.id2label = dict(enumerate(categories))
+        config.label2id = {c: i for i, c in enumerate(categories)}
         config.problem_type = "single_label_classification"
-    elif [config.id2label[i] for i in range(len(CATEGORIES))] != list(CATEGORIES):
+    elif config.num_labels != len(categories) or [config.id2label[i] for i in range(len(categories))] != list(
+        categories
+    ):
         raise ValueError("Checkpoint label mapping differs")
     config.reference_compile = False
     model = AutoModelForSequenceClassification.from_pretrained(
@@ -84,24 +92,25 @@ class Encoder:
         import importlib.metadata
 
         meta = verify(path, "turn-encoder-model")
-        if (
-            meta["preprocessing"] != PREPROCESSING
-            or meta["categories"] != list(CATEGORIES)
-            or meta["taxonomy"] != TAXONOMY_VERSION
-        ):
+        self.categories = categories_for(meta["taxonomy"])
+        if meta["preprocessing"] != PREPROCESSING or meta["categories"] != list(self.categories):
             raise ValueError("Checkpoint input contract differs")
         if importlib.metadata.version("transformers") != meta["environment"]["transformers"]:
             raise ValueError("Transformers version differs from training")
         self.model, self.tokenizer = load_model(
-            path / "model", device, attention=meta.get("attention", "sdpa"), base_model=meta["base_model"]
+            path / "model",
+            device,
+            attention=meta.get("attention", "sdpa"),
+            base_model=meta["base_model"],
+            categories=self.categories,
         )
         self.model.eval()
         self.device = device
         self.metadata = {
             "checkpoint_sha256": manifest_hash(path),
             "base_model": meta["base_model"],
-            "taxonomy": TAXONOMY_VERSION,
-            "categories": list(CATEGORIES),
+            "taxonomy": meta["taxonomy"],
+            "categories": list(self.categories),
             "preprocessing": PREPROCESSING,
             "max_tokens": MAX_TOKENS,
             "truncation_side": "right",
@@ -119,8 +128,8 @@ class Encoder:
             result.append(
                 {
                     "request_id": item["request_id"],
-                    "category": CATEGORIES[max(range(len(CATEGORIES)), key=scores.__getitem__)],
-                    "scores": dict(zip(CATEGORIES, scores, strict=True)),
+                    "category": self.categories[max(range(len(self.categories)), key=scores.__getitem__)],
+                    "scores": dict(zip(self.categories, scores, strict=True)),
                     **{k: v for k, v in row.items() if k != "input_ids"},
                     **self.metadata,
                 }

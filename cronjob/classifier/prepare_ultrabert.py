@@ -14,17 +14,15 @@ from classifier.artifacts import (
     verify,
     write_rows,
 )
-from classifier.taxonomy import CATEGORIES, TAXONOMY_VERSION
+from classifier.taxonomy import categories_for
 from classifier.turn_encoder import PREPROCESSING, tokenize, truncation_summary
 from classifier.ultrabert import verify_source
 
 
 def prepare(source: Path, model: Path, output: Path):
     original = verify(source, "turn-encoder-dataset")
-    if (
-        original.get("preprocessing") != PREPROCESSING
-        or original.get("taxonomy") != TAXONOMY_VERSION
-        or original.get("categories") != list(CATEGORIES)
+    if original.get("preprocessing") != PREPROCESSING or original.get("categories") != list(
+        categories_for(original.get("taxonomy"))
     ):
         raise ValueError("Frozen encoder input contract differs")
     verify_source(model, read_json(model / "source.json"))
@@ -54,8 +52,8 @@ def prepare(source: Path, model: Path, output: Path):
         output,
         "turn-encoder-dataset",
         preprocessing=PREPROCESSING,
-        taxonomy=TAXONOMY_VERSION,
-        categories=list(CATEGORIES),
+        taxonomy=original["taxonomy"],
+        categories=original["categories"],
         source_pins=original["source_pins"],
         grouping=original["grouping"],
         truncation=summaries,

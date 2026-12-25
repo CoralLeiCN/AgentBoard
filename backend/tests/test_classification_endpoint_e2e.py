@@ -12,7 +12,7 @@ from agentboard.api import create_app
 from agentboard.config import Settings
 
 CASES = (
-    ("debugging", None, "bug-fixing"),
+    ("debugging", None, "coding"),
     ("writing", "Draft a friendly email inviting my colleagues to a team lunch next Friday.", "writing"),
     ("coding", "Implement a Python function that merges two sorted lists in linear time.", "coding"),
     ("analysis", "Calculate the mean, median, and standard deviation of these sales totals: 12, 18, 25, 31.",

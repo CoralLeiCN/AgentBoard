@@ -16,7 +16,7 @@ from typing import Any
 
 from .artifacts import digest, new_directory, read_rows, seal, write_rows
 from .contracts import JsonObject, PathLike, RowIdentity
-from .taxonomy import CATEGORIES, TAXONOMY_VERSION
+from .taxonomy import CATEGORIES, LEGACY_TAXONOMY_VERSION, TAXONOMY_VERSION, categories_for, project_category
 
 PREPROCESSING = "target-then-predecessor-role-content-json-v1"
 SPLITS = ("train", "validation", "test")
@@ -112,10 +112,10 @@ def validate_inputs(rows: list[JsonObject]) -> list[JsonObject]:
     return rows
 
 
-def validate_label(row: JsonObject) -> bool:
+def validate_label(row: JsonObject, categories: tuple[str, ...] = CATEGORIES) -> bool:
     source = row.get("label_source", {})
     return (
-        row.get("category") in CATEGORIES
+        row.get("category") in categories
         and not row.get("error")
         and not row.get("prompt_compliance_errors")
         and isinstance(source, dict)
@@ -248,10 +248,24 @@ def prepare(
             raise ValueError("Stale reference label: input hash changed")
         if label and label.get("text_sha256", row["text_sha256"]) != row["text_sha256"]:
             raise ValueError("Stale reference label: rendered text changed")
-        if label and validate_label(label):
+        source_taxonomy = (
+            label.get("taxonomy", label.get("configuration", {}).get("taxonomy", LEGACY_TAXONOMY_VERSION))
+            if label
+            else LEGACY_TAXONOMY_VERSION
+        )
+        if label and validate_label(label, categories_for(source_taxonomy)):
             if label["label_source"]["kind"] == "gpt" and not allow_gpt_labels:
                 raise ValueError("GPT reference labels require --allow-gpt-labels")
-            eligible.append({**row, "category": label["category"], "label_source": label["label_source"]})
+            eligible.append(
+                {
+                    **row,
+                    "category": project_category(label["category"], source_taxonomy),
+                    "taxonomy": TAXONOMY_VERSION,
+                    "label_source": label["label_source"],
+                    "source_category": label.get("source_category", label["category"]),
+                    "source_taxonomy": label.get("source_taxonomy", source_taxonomy),
+                }
+            )
         else:
             pending.append({**row, "status": "invalid_label" if label else "missing_label"})
     splits = split_rows(eligible, seed=seed, ratios=ratios, grouping_rows=inputs)
@@ -285,6 +299,10 @@ def prepare(
 
 def import_gpt(value: JsonObject, *, model: str | None = None) -> list[JsonObject]:
     """Explicit adapters for saved independent-turn-v1 and turn-comparison-v1 results."""
+    source_taxonomy = value.get("method", {}).get(
+        "taxonomy_version", value.get("taxonomy_version", LEGACY_TAXONOMY_VERSION)
+    )
+    source_categories = categories_for(source_taxonomy)
     if "classifications" in value:
         chosen = value["model"]
         if model and model != chosen:
@@ -303,6 +321,7 @@ def import_gpt(value: JsonObject, *, model: str | None = None) -> list[JsonObjec
         pairs = [(row, row["classifications"].get(model)) for row in value["turn_results"]]
     else:
         raise ValueError("Unsupported GPT results; supply an explicit conversion")
+    configuration["taxonomy"] = TAXONOMY_VERSION
     rows = []
     for row, label in pairs:
         label = label or {}
@@ -314,7 +333,7 @@ def import_gpt(value: JsonObject, *, model: str | None = None) -> list[JsonObjec
             raise ValueError("Mixed GPT inference configurations")
         error = None
         if (
-            label.get("category") not in CATEGORIES
+            label.get("category") not in source_categories
             or not isinstance(label.get("reason"), str)
             or not label["reason"].strip()
             or label.get("prompt_compliance_errors")
@@ -325,7 +344,12 @@ def import_gpt(value: JsonObject, *, model: str | None = None) -> list[JsonObjec
                 "session_id": row["original_codex_session_id"],
                 "turn_id": row["original_codex_turn_id"],
                 "input_sha256": input_hash(row["classification_input_sha256"]),
-                "category": label.get("category"),
+                "category": project_category(label["category"], source_taxonomy)
+                if not error
+                else label.get("category"),
+                "taxonomy": TAXONOMY_VERSION,
+                "source_category": label.get("category"),
+                "source_taxonomy": source_taxonomy,
                 "error": error,
                 "configuration": configuration,
                 "label_source": {"kind": "gpt", "name": digest(configuration)},

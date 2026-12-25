@@ -8,7 +8,11 @@
 
 Create a review workspace from pinned dataset/results artifacts, using the existing coverage formats (`turn-comparison-v1` and `independent-turn-v1`). Join by original session ID, turn ID and full classifier-input SHA-256, including predecessor context. Reject duplicate configurations/targets and incompatible schemas. Missing, changed-input and invalid results remain explicit coverage gaps; they do not vote.
 
-The recipe selects one reference configuration by model, reasoning effort, execution mode and taxonomy. GPT-6 Sol extra-high is the convenience reference for the current local experiment; `--current` selects its batched configuration when present, otherwise its sole available execution configuration, and saves the exact selection. Missing or ambiguous reference configurations require an explicit recipe; model size/rank is not inferred from names. A valid reference label becomes `inferred`, even when all models agree. A missing reference leaves the label `unlabeled`; other models never silently substitute for it.
+The recipe selects one reference configuration by model, reasoning effort, execution mode and taxonomy. `--current` uses the saved `comparison_reference`, currently GPT-6.2 Astra high, independent, with `session-purpose-v2`. Existing workspaces retain the reference pinned in their own recipes. If the pointer omits this selection, the legacy fallback looks for GPT-6 Sol xhigh with `session-purpose-v1`, preferring batched execution or its sole matching configuration. Missing or ambiguous configurations require an explicit recipe. Model size/rank is not inferred from names. A valid reference label becomes `inferred`, even when all models agree. A missing reference leaves the label `unlabeled`; other models never silently substitute for it.
+
+**Updated 2026-11-04.** The review UI reads `dataset-curation-v2` workspace files. Within that file format, the reference taxonomy determines the choices, with eight for `session-purpose-v1` and [seven for `session-purpose-v2`](session-purpose.md#categories). A workspace rejects mixed taxonomy versions. Convert labels into a separate saved revision before reviewing a merged taxonomy; existing source labels and review decisions remain intact.
+
+**Saved workspaces revised 2026-11-05.** All three local workspaces now reference projected v2 results and retain pinned original snapshots. Across their 3,521 inferred reference entries, 420 Bug-fixing labels became Coding; overlapping workspaces are not distinct targets. Each workspace revision increased once with an explicit taxonomy-conversion audit event. Inputs, inferred/unlabeled status, duplicate pairs, embeddings and removal decisions are unchanged; none had human-verified labels. Current creation selects the v2 Astra reference. Two workspaces still have the unsupported `dataset-curation-v1` file format: this label conversion does not upgrade that format. [Archive evidence](experiment-storage.md#dataset-and-classification-coverage) retains the before/after revisions.
 
 Two or more valid categories that differ produce a disagreement. Equal categories with different explanations count as agreement. Zero or one valid result is insufficient comparison evidence. Partial coverage is reported separately. The review queue prioritizes unresolved disagreements, while all turns remain inspectable and reviewable.
 
@@ -18,7 +22,7 @@ A human sees the target, predecessor context when present, per-configuration cat
 
 Compare only `messages[*].content` where `role == "user"` on each target. Exclude assistant answers, tools, reasoning, predecessor turns, model labels and classifier prompts. Normalize Unicode with NFKC and collapse whitespace per message, preserving case and message boundaries. Retain the raw target unchanged for review. Empty/absent user text receives no suggestions; creation fails clearly if every input is empty. Normalized input fingerprints hash the UTF-8 JSON string plus a trailing newline (`ensure_ascii=False`); target/pair IDs hash ordered identity arrays using the archive encoder. Empty input fingerprints are null.
 
-Encode each nonempty input and calculate cosine similarity (`dot(a,b) / (norm(a) * norm(b))`, range −1 to 1). Cosine is the only similarity approach. There is no lexical score, fallback or compatibility adapter. Workspace/recipe format is `dataset-curation-v2`; earlier files remain untouched but cannot be reviewed/exported with this version. The listing marks them unsupported; create a fresh workspace from pinned source artifacts.
+Encode each nonempty input and calculate cosine similarity (`dot(a,b) / (norm(a) * norm(b))`, range −1 to 1). Cosine is the only similarity approach. There is no lexical score, fallback or compatibility adapter. Workspace/recipe format is `dataset-curation-v2`; earlier formats cannot be reviewed/exported with this version. The listing marks them unsupported; create a fresh workspace from pinned source artifacts.
 Default threshold is 0.85; configurable range is 0.1–1. Emit all qualifying pairs, ordered by descending score then stable target identity, with algorithm/version, score, normalized input hashes and threshold. No transitive clustering or automatic removal. Before choosing, the pair view shows both complete recorded turn transcripts (including assistant answers), current labels, and every saved classifier category/reason, with expandable predecessor context, raw turn metadata and review history. Long messages are not truncated in this view; the queue retains short input previews. Similarity still uses only target user input. A pair review explicitly chooses keep both, remove either turn as a duplicate of the other, or reopen. Removed turns carry `removed_duplicate`, retained-turn ID, reviewer, reason and timestamp. Reject removal of a representative already referenced by a removed turn; restore its dependents first. Restoring a turn preserves label state and decision history.
 
 ### Configurable embedding providers
@@ -99,14 +103,14 @@ uv run agentboard experiments review WORKSPACE_UUID --port 4320
 
 Open `http://127.0.0.1:4320` in Codex's in-app browser. Enter a reviewer name, inspect a queue item, choose a category or duplicate action, and supply a reason. **Save verified label** confirms or corrects the category. **Removed** exposes restoration. **Export reviewed dataset** creates a new immutable bundle and download links for all turns, active turns and the full workspace/audit. The server binds only to loopback and rejects cross-origin requests; port 4318 is reserved for the live collector. It is a local single-user tool with no authenticated reviewer accounts.
 
-For reproducible selection, pass `curate --recipe /absolute/path/to/recipe.json`. Start from a saved coverage recipe: change `format_version` to `dataset-curation-v2`, add the exact `reference_configuration` below, and optionally add `similarity_threshold`. Keep `project`, `experiment`, `dataset` and `results` with their complete immutable artifact references. Add embedding fields from the provider table; omitted provider settings select the pinned local default. The source dataset must contain `messages` lists as in the archived turn inputs. A supplied `index` must be unique; an absent predecessor remains explicitly unavailable in the selected dataset.
+For reproducible selection, pass `curate --recipe /absolute/path/to/recipe.json`. Start from a saved coverage recipe, set `format_version` to `dataset-curation-v2`, and choose a `reference_configuration` that occurs in its pinned results. The example below matches current coverage. The `similarity_threshold` field is optional. Keep `project`, `experiment`, `dataset` and `results` with their complete immutable artifact references. Add embedding fields from the provider table; omitted provider settings select the pinned local default. The source dataset must contain `messages` lists as in the archived turn inputs. A supplied `index` must be unique; an absent predecessor remains explicitly unavailable in the selected dataset.
 
 ```json
 {
-  "model": "gpt-6-sol",
-  "reasoning_effort": "xhigh",
-  "execution": "batched",
-  "taxonomy": "session-purpose-v1"
+  "model": "gpt-6.2-astra",
+  "reasoning_effort": "high",
+  "execution": "independent",
+  "taxonomy": "session-purpose-v2"
 }
 ```
 
@@ -124,7 +128,7 @@ The [synthetic demo](../examples/dataset_curation.py) creates six turns, with di
 uv run python examples/dataset_curation.py --data-home /private/tmp/agentboard-curation-demo
 ```
 
-It prints the review command. Demo labels and hand-authored vectors are explicitly synthetic; no model executes. The demo patches the encoder solely while generating its own fixture. Demo data persists in the specified external data home until deliberately removed.
+It prints the review command. The demo uses synthetic batched Sol labels under `session-purpose-v1`, so its review screen offers eight categories. It supplies hand-authored vectors while generating its fixture. Demo data persists in the specified external data home until deliberately removed.
 
 ## Verification and limits
 

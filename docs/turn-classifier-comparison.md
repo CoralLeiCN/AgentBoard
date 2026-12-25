@@ -2,7 +2,7 @@
 
 Training comparison and fit analysis | 29 September 2026
 
-The [4 October follow-up](turn-classifier-run.md#incremental-inference-through-3-october-2026) evaluates these frozen checkpoints and eight GPT configurations on 484 newly imported turns. The training analysis below retains its original cohort and measurements.
+The [4 October follow-up](turn-classifier-run.md#incremental-inference-through-3-october-2026) evaluates these frozen checkpoints and eight GPT configurations on 484 newly imported turns. The September training results and figures use the eight categories in `session-purpose-v1`. For agreement on the 778 later turns after merging Bug-fixing into Coding, see the [seven-label summary](turn-classifier-run.md#recalculated-summary-report).
 
 **Finding:** the selected Large checkpoint improves agreement with Astra, but does not remove the generalization gap. Both selected models fit the training labels closely. Large shows a pronounced validation-loss increase at epoch 5 and much greater variation across seeds.
 
@@ -148,10 +148,6 @@ Saved group-bootstrap 95% intervals for test macro-F1 are Base 0.4269-0.5474 and
 
 ### Evidence and reproduction
 
-Comparison report archive: e7232cc9-d861-4894-b03d-de3cfb1b52da
-
-Base archive: 4ee47359-3685-42e7-80d6-f53e1aafa827
-Large archive: a4648866-3edd-42dc-8fb8-d32803320051
 Base checkpoint SHA-256: 6b1377cd02d3db9dd3a16b3d37298108e0d23780e14188659cdf3065540d0172
 Large checkpoint SHA-256: b32dd71138af35cd4f62f11e2e38239108595907ac57736a3767c1f25f5f69bd
 

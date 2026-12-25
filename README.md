@@ -143,7 +143,7 @@ AGENTBOARD_MODEL_MODE=local AGENTBOARD_MODEL=my-model uv run agentboard serve
 AGENTBOARD_MODEL_MODE=dummy uv run agentboard serve
 ```
 
-Classify one session with **Classify purpose**, or use **Classify this page** for unclassified sessions in the current view. Purpose filters cover writing, coding, debugging, research, analysis, creative media, guidance, and other, adapted from the enterprise AI report. Existing `bug-fixing` IDs stay compatible. A bounded conversation transcript is sent only when requested; partial input and dummy results are labeled.
+Classify one session with **Classify purpose**, or use **Classify this page** for unclassified sessions in the current view. The seven purpose filters use six display names from the OpenAI report and AgentBoard’s **Other / unclear** fallback. Coding includes debugging and bug fixes. The stable `research` ID displays as **Information gathering**. Classification sends a bounded transcript on request and labels partial inputs and dummy results. See the [category list, provenance and legacy aliases](docs/session-purpose.md#categories).
 
 ```sh
 uv run agentboard classify SESSION_ID

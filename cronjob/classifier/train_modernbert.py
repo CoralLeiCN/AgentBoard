@@ -459,6 +459,8 @@ def validate_config(config: Config) -> None:
 def run(config: Config, mode: str) -> None:
     validate_config(config)
     meta = verify(config.dataset, "turn-encoder-dataset")
+    if meta.get("taxonomy") != TAXONOMY_VERSION or meta.get("categories") != list(CATEGORIES):
+        raise ValueError("New training requires a session-purpose-v2 dataset; prepare a new revision")
     if meta["preprocessing"] != PREPROCESSING or meta["base_model"] != read_json(
         config.model / "source.json"
     ):

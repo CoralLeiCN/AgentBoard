@@ -96,6 +96,27 @@ test('all optional features can be disabled while saved sessions, timelines and 
   assert.equal(calls.length,count,'Disabled actions must not request optional endpoints');
 });
 
+test('current purposes keep Other and display legacy debugging as Coding without changing saved evidence',async()=>{
+  const {context,node,config,session,calls}=setup(['classification']);
+  const categories=[['writing','Writing & communication'],['coding','Coding'],['research','Information gathering'],
+    ['analysis','Analysis & calculations'],['creative-media','Creative media'],['guidance','How-to & procedural guidance'],['other','Other / unclear']];
+  config.classification_taxonomy={version:'session-purpose-v2',categories:categories.map(([id,label])=>({id,label}))};
+  session.classification.category='bug-fixing';
+  session.classification.taxonomy_version='session-purpose-v1';
+  await context.init();
+  assert.match(node('#category').innerHTML,/Information gathering/);
+  assert.match(node('#category').innerHTML,/value="other"/);
+  assert.doesNotMatch(node('#category').innerHTML,/bug-fixing|debugging/);
+  assert.match(node('#sessions').innerHTML,/>Coding</);
+  await context.openSession('session-1');
+  assert.match(node('#classification').innerHTML,/>Coding</);
+  assert.equal(session.classification.category,'bug-fixing');
+  assert.equal(session.classification.taxonomy_version,'session-purpose-v1');
+  node('#category').value='coding';
+  await node('#category').onchange();
+  assert.ok(calls.some(({path})=>path.startsWith('/api/v1/sessions?')&&new URL(path,'http://fixture').searchParams.get('category')==='coding'));
+});
+
 test('the source picker supports sources contributed by adapters without requiring an ingestion feature',async()=>{
   const {context,node,calls}=setup([],{source:'custom/source&signal',agent:'custom',adapters:[]});
   await context.init();await context.openSession('session-1');

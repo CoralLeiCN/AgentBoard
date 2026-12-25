@@ -84,7 +84,7 @@ def create_review_app(store: CurationStore, wid: str) -> FastAPI:
             **summary(value),
             "similarity": value["similarity"],
             "recipe": value["recipe"],
-            "taxonomy": taxonomy(),
+            "taxonomy": taxonomy(value["recipe"]["reference_configuration"]["taxonomy"]),
             "created_at": value["created_at"],
         }
 

@@ -4,6 +4,10 @@ When creating or updating documentation, follow [the documentation rules](docs/d
 
 Keep the [specification](docs/specification.md) up to date with user requirements, decisions, and clarifications from the conversation. When these change scope, behavior, or acceptance criteria, update the relevant spec sections and affected design/backlog documents as part of the same task. Distinguish proposals, accepted requirements, and implemented behavior.
 
+# Responding to requests for examples
+
+When the user asks for examples, quote the original wording verbatim, including spelling and punctuation. Use an exact, contiguous excerpt if only part is relevant, and label it as an excerpt. For examples of user requests, quote the user's turn. If the source is unavailable or cannot be quoted, say so instead of substituting a paraphrase or an invented example.
+
 # Codex schema workflow
 
 When upgrading the Codex CLI used by AgentBoard or changing its app-server integration, follow [the schema workflow](schemas/README.md). Run `python scripts/codex_schemas.py check` against the intended executable and review any drift before updating the baseline. Never hand-edit generated schemas. Regular tests verify the stored baseline offline. App-server schemas must not be used as a contract for raw rollout JSONL.

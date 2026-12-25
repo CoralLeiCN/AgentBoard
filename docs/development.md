@@ -57,7 +57,7 @@ uv run agentboard --config config/dev.toml --database .agentboard/review-2.db se
 
 Implemented 2026-09-07. The main checkout holds the fixed shared `.agentboard/baseline.db`; each worktree gets its own writable `.agentboard/dev.db`. Share the starting dataset, not a writable SQLite file. Keep the main checkout and its `.agentboard/` directory on this machine. A separate clone or host needs its own local setup.
 
-The [experiment archive](experiment-storage.md#filesystem-commands-and-producer-api) stores explicitly selected datasets/results outside checkouts, under `<AGENTBOARD_DATA_HOME>/experiments/`. Configure it once per machine; the selected data home is `/Users/coral/.agentboard/data`. It is separate from the baseline/dev setup below and must never become a shared writable dev database. Evidence remains local; private MLflow publication is not implemented.
+The [experiment archive](experiment-storage.md#filesystem-commands-and-producer-api) stores explicitly selected datasets/results outside checkouts, under `<AGENTBOARD_DATA_HOME>/experiments/`. Configure the private data home once per machine. It is separate from the baseline/dev setup below and must never become a shared writable dev database. Evidence remains local; private MLflow publication is not implemented.
 
 **Create the baseline once.** Select a few completed real sessions from local Codex `sessions/` or `archived_sessions/`, covering multiple turns, tool use, usage records, and internal/subagent activity. Pass complete files explicitly:
 

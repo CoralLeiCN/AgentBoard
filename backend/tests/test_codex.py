@@ -38,7 +38,7 @@ def test_idempotent_and_changed_title_preserves_classification(client, imported)
     client.post(f"/api/v1/sessions/{imported}/classify")
     result = client.post("/api/v1/import/codex", content=FIXTURE.read_bytes()).json()
     assert result["inserted_events"] == 0
-    assert client.get(f"/api/v1/sessions/{imported}").json()["classification"]["category"] == "bug-fixing"
+    assert client.get(f"/api/v1/sessions/{imported}").json()["classification"]["category"] == "coding"
 
 
 def test_growing_rollout_completes_tool(client):

@@ -121,7 +121,7 @@ class ModelGateway:
             text = (text or transcript).lower()
             category = "other"
             for candidate, words in (
-                ("bug-fixing", ("bug", "fix", "debug", "error", "regression")),
+                ("coding", ("bug", "fix", "debug", "error", "regression")),
                 ("coding", ("implement", "code", "refactor", "function", "unit test")),
                 ("analysis", ("analyze", "analyse", "calculate", "statistics", "spreadsheet")),
                 ("creative-media", ("image", "illustration", "logo", "video", "audio")),

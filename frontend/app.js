@@ -73,7 +73,7 @@ async function loadSessions() {
   $('#prev').disabled=state.offset===0;$('#next').disabled=state.next===null;
   document.querySelectorAll('[data-id]').forEach(row=>{const open=()=>location.hash=encodeURIComponent(row.dataset.id);row.onclick=open;row.onkeydown=e=>{if(e.key==='Enter')open();};});
 }
-function purposeLabel(category) { return state.purposes.find(p=>p.id===category)?.label||category; }
+function purposeLabel(category) { const current=category==='bug-fixing'||category==='debugging'?'coding':category;return state.purposes.find(p=>p.id===current)?.label||category; }
 function renderClassification(s) {
   const c=hasFeature('classification')?s.classification:null;$('#classification').hidden=!c;
   if(c)$('#classification').innerHTML=`<span class="pill category">${esc(purposeLabel(c.category))}</span>${esc(c.reason)} <span class="muted">· ${esc(c.model)} · ${c.dummy?'Inferred (dummy)':c.provider==='external'?'External agent (unverified)':'Model-generated'}${c.truncated?' · Partial transcript':''}${c.classified_at?' · '+esc(date(c.classified_at)):''}</span>`;

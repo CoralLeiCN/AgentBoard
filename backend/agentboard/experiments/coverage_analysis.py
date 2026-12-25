@@ -11,7 +11,15 @@ from collections import Counter
 from pathlib import Path
 
 VERSION = "classification-coverage-v1"
-CATEGORIES = {"writing", "coding", "bug-fixing", "research", "analysis", "creative-media", "guidance", "other"}
+CATEGORIES = {"writing", "coding", "research", "analysis", "creative-media", "guidance", "other"}
+
+
+def categories_for(taxonomy):
+    if taxonomy == "session-purpose-v2":
+        return CATEGORIES
+    if taxonomy == "session-purpose-v1":
+        return CATEGORIES | {"bug-fixing"}
+    raise ValueError("Unsupported classification taxonomy")
 
 
 def identity(row):
@@ -28,8 +36,7 @@ def source_configurations(sources):
     for source in sources:
         value = source["value"]
         taxonomy = value.get("method", {}).get("taxonomy_version", value.get("taxonomy_version", "session-purpose-v1"))
-        if taxonomy != "session-purpose-v1":
-            raise ValueError("Unsupported classification taxonomy")
+        categories_for(taxonomy)
         if source["format"] == "turn-comparison-v1":
             models = value["experiment"]["models"]
             rows = value["turn_results"]
@@ -38,12 +45,12 @@ def source_configurations(sources):
                 raise ValueError("Duplicate historical target")
             for model in models:
                 config = {"model": model["model"], "reasoning_effort": model["reasoning_effort"],
-                          "execution": "batched", "taxonomy": "session-purpose-v1"}
+                          "execution": "batched", "taxonomy": taxonomy}
                 configurations.append((config, [(r, r["classifications"][config["model"]]) for r in rows
                                                 if r["classifications"].get(config["model"]) is not None]))
         elif source["format"] == "independent-turn-v1":
             config = {"model": value["model"], "reasoning_effort": value["reasoning_effort"],
-                      "execution": "independent", "taxonomy": "session-purpose-v1"}
+                      "execution": "independent", "taxonomy": taxonomy}
             configurations.append((config, [(r, r) for r in value["classifications"]]))
         else:
             raise ValueError("Unsupported historical results schema; provide an explicit saved conversion")
@@ -86,7 +93,7 @@ def calculate(payload):
                 status = "missing"
             elif saved[0] != target_hash:
                 status = "changed_input"
-            elif (saved[1].get("category") not in CATEGORIES or not isinstance(saved[1].get("reason"), str)
+            elif (saved[1].get("category") not in categories_for(configuration["taxonomy"]) or not isinstance(saved[1].get("reason"), str)
                   or not saved[1]["reason"].strip() or saved[1].get("prompt_compliance_errors")):
                 status = "invalid_result"
             else:

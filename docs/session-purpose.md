@@ -10,24 +10,34 @@ The [full turn-purpose encoder v1 plan](turn-classifier-plan.md) covers the Astr
 
 ## Categories
 
-The [2025 enterprise AI report, page 14](https://cdn.openai.com/pdf/7ef17d82-96bf-4dd1-9df2-228f7f377a29/the-state-of-enterprise-ai_2025-report.pdf#page=14) supplies six broad task types. AgentBoard adapts these into session labels and adds debugging and an unclear/other fallback. This is an application taxonomy, not OpenAI's original classifier or a reproduction of its study.
+**Updated 2026-11-04, `session-purpose-v2`.** AgentBoard uses an application taxonomy inspired by OpenAI's [The state of enterprise AI blog post](https://openai.com/index/the-state-of-enterprise-ai-2025-report/) (8 December 2025). The direct source for six display names is the task-comparison chart on [page 14 of the linked report](https://cdn.openai.com/pdf/7ef17d82-96bf-4dd1-9df2-228f7f377a29/the-state-of-enterprise-ai_2025-report.pdf#page=14). We borrow those broad names; the chart does not establish OpenAI's complete internal taxonomy or annotation rules.
 
-| API category | Session purpose |
-| --- | --- |
-| `writing` | Draft, edit, summarize, or translate text |
-| `coding` | Implement, refactor, test, or review software |
-| `bug-fixing` | Debug a specific failure or regression; displayed as **Debugging** |
-| `research` | Find, compare, or synthesize information |
-| `analysis` | Analyze data or perform calculations |
-| `creative-media` | Create or edit visual, audio, or video material |
-| `guidance` | Explain a procedure, teach, or advise |
-| `other` | Another purpose or insufficient evidence for a more specific label |
+| API category | Display label | Label provenance | Our operational scope |
+| --- | --- | --- | --- |
+| `writing` | Writing & communication | Report chart | Draft, edit, summarize, or translate text |
+| `coding` | Coding | Report chart | Implement, refactor, test, review, debug, or fix software |
+| `research` | Information gathering | Report chart | Find, compare, or synthesize information |
+| `analysis` | Analysis & calculations | Report chart | Analyze data or perform calculations |
+| `creative-media` | Creative media | Report chart | Create or edit visual, audio, or video material |
+| `guidance` | How-to & procedural guidance | Report chart | Explain a procedure, teach, or advise |
+| `other` | Other / unclear | AgentBoard extension | Another purpose or insufficient evidence for a more specific label |
 
-Existing IDs and stored results remain valid. New submissions may use `debugging` as an alias for `bug-fixing`; either filter spelling finds those results. `unclassified` is a list filter for missing results on sessions whose producer is not AgentBoard, not a model category. Reimports preserve labels. Reclassification explicitly replaces the saved result; there is no automatic refresh after a session grows.
+**AgentBoard's adaptations:**
+
+- All operational definitions above, category boundaries, prompts and the rule to choose one dominant intended outcome are ours. Applying them to whole sessions or individual turns, selecting predecessor context, and requiring reasons are our implementation decisions.
+- `other` is our fallback for both out-of-scope purposes and insufficient evidence, retained to support future category expansion. It is not one of the six labels shown in that chart; this makes no claim about other categories OpenAI may use internally.
+- The separate `bug-fixing`/Debugging class in v1 was our extension. Merging it into `coding` in v2 is our alignment decision, not a published OpenAI migration or a verified reproduction of its coding boundary.
+- API IDs such as `research`, aliases, taxonomy versions, datasets, model training and evaluation procedures are ours. Our results measure our task and do not reproduce the report's enterprise-usage statistics.
+
+The `research` ID stays stable. New external submissions normalize `bug-fixing` and `debugging` to `coding`. The dashboard displays historical debugging labels as Coding; all three filter spellings include those saved labels. Raw stored results, reasons and v1 taxonomy provenance remain unchanged. `unclassified` is a list filter for missing results on sessions whose producer is not AgentBoard, not a model category. Reimports preserve labels. Reclassification explicitly replaces the saved result; there is no automatic refresh after a session grows.
+
+Native historical experiment archives and eight-class checkpoints remain v1. **On 2026-11-05, saved local inference results received explicit v2 revisions**, now selected by current comparison, coverage and review navigation. Each revision maps `bug-fixing` to `coding` while retaining the original category/version, explanations, source probabilities and input hashes. See the [migration coverage and remaining Spark-only gap](experiment-storage.md#dataset-and-classification-coverage).
+
+New data preparation likewise writes a separate v2 dataset, and new training requires v2. Inference from saved checkpoints keeps their declared category order and taxonomy; converting its saved result is a separate step. Review workspaces reject mixed versions. See the [classifier version boundary](../cronjob/classifier/README.md#taxonomy-versions). This merge does not itself retrain models or resolve disagreements between coding, analysis, guidance and other.
 
 ## Prompt management
 
-Implemented 2026-09-07. Edit [prompts/session_purpose.txt](../backend/agentboard/prompts/session_purpose.txt) to change the classification instructions. Its `${categories}` placeholder receives IDs and descriptions from the shared taxonomy. The rendered text and prompt hash are unchanged by this move. See the [prompts README](../backend/agentboard/prompts/README.md) for template syntax, adding prompts, and restart behavior.
+Implemented 2026-09-07. Edit [prompts/session_purpose.txt](../backend/agentboard/prompts/session_purpose.txt) to change the classification instructions. Its `${categories}` placeholder receives IDs and descriptions from the shared taxonomy. The rendered prompt includes the active category definitions, and `prompt_sha256` identifies the exact rendered text supplied by AgentBoard. See the [prompts README](../backend/agentboard/prompts/README.md) for template syntax, adding prompts, and restart behavior.
 
 ## Structured output contract
 
@@ -35,22 +45,22 @@ Implemented 2026-09-07. [The data models](../backend/agentboard/classification.p
 
 | Model | Responsibility |
 | --- | --- |
-| `PurposeCategory` | Enum of the eight canonical IDs; taxonomy metadata references these members |
+| `PurposeCategory` | Enum of the seven current canonical IDs; taxonomy metadata references these members |
 | `ClassificationLabel` | Model output: required enum `category` and nonblank `reason` (1–2,000 characters); extra fields forbidden |
-| `ClassificationRequest` | External-agent input: adds `model` and optional `input_sha256`; explicitly accepts the `debugging` alias |
+| `ClassificationRequest` | External-agent input: adds `model` and optional `input_sha256`; accepts `debugging` and `bug-fixing` aliases |
 | `ClassificationResult` | Saved/API result: adds typed timestamps, provenance, hashes, and input metadata supplied by AgentBoard |
 
 `GET /api/v1/classification-schema` returns `ClassificationLabel.model_json_schema()`. Both the model contract and API request/result enums are inspectable in `/openapi.json`. The model generates only this payload:
 
 ```json
-{"category": "bug-fixing", "reason": "The session diagnoses and fixes a checkout rounding regression."}
+{"category": "coding", "reason": "The session diagnoses and fixes a checkout rounding regression."}
 ```
 
 For model classification, Responses sends the generated schema in `text.format`; Chat Completions sends it in `response_format.json_schema`. Both use `type=json_schema` and `strict=true`. This is [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs), rather than JSON mode. A compatible model/server must support this format; schema rejection is an error and does not retry with unconstrained output. Conversation replay uses ordinary text output.
 
 Every generated label is also validated locally. Unknown categories, missing/extra fields, blank/oversized reasons, and Markdown-wrapped JSON are rejected before persistence. Refusals and incomplete responses do not replace saved labels. The reason pattern uses an anchored full-string form so compatible decoders with full-match regex semantics still permit complete explanations.
 
-`debugging` is accepted only for external submissions and normalized to `bug-fixing`; generated labels must use the canonical enum. New external requests reject unknown fields, including attempts to supply provider or dummy provenance. Existing stored classifications are preserved without migration; new runs add `output_schema_sha256` for the contract used. See [contract tests](../backend/tests/test_classification_contract.py) and [wire-format tests](../backend/tests/test_responses.py).
+`debugging` and `bug-fixing` are accepted only for external submissions and normalized to `coding`; generated labels must use the canonical enum. New external requests reject unknown fields, including attempts to supply provider or dummy provenance. Existing stored classifications are preserved without migration; new runs add `output_schema_sha256` for the contract used. See [contract tests](../backend/tests/test_classification_contract.py) and [wire-format tests](../backend/tests/test_responses.py).
 
 ## Run a model
 
@@ -89,7 +99,7 @@ In the [dev UI](http://127.0.0.1:4319), choose **Classify purpose** inside a ses
 
 ## Live Responses API test
 
-Implemented 2026-09-07. [The opt-in test](../backend/tests/test_classification_endpoint_e2e.py) imports four synthetic sessions into temporary databases, calls AgentBoard's classification API using a real Responses endpoint, checks debugging/writing/coding/analysis labels, and verifies saved results. It requests the strict schema, checks explanatory reasons, and prints model identity, reason, schema/input hashes, and elapsed seconds. It uses `model_mode=local` with no dummy fallback, plugins, or live telemetry. Neither the collector nor dev database is used. Normal test runs skip these cases unless explicitly enabled.
+Implemented 2026-09-07. [The opt-in test](../backend/tests/test_classification_endpoint_e2e.py) imports four synthetic sessions into temporary databases, calls AgentBoard's classification API using a real Responses endpoint, expects `coding` for both a debugging task and an implementation task, `writing` for drafting an email, and `analysis` for calculating statistics, and verifies saved results. It requests the strict schema, checks explanatory reasons, and prints model identity, reason, schema/input hashes, and elapsed seconds. It uses `model_mode=local` with no dummy fallback, plugins, or live telemetry. Neither the collector nor dev database is used. Normal test runs skip these cases unless explicitly enabled.
 
 ```sh
 uv run --extra dev pytest --run-private-e2e -q -s backend/tests/test_classification_endpoint_e2e.py
@@ -110,3 +120,5 @@ Use the same backend API as the frontend. If the worker runs through Codex, iden
 External results are marked `provider=external` and `provenance=externally_asserted`; submitted model identity and input hash are not independently verified. The endpoint validates category and field shape, not whether an agent ran or whether its judgment is correct. [Example 09](../examples/09_external_classification.py) runs this workflow using the model gateway; an agent may also inspect normalized exports directly.
 
 See [model data lineage](data-lineage.md#10-model-derived-data-and-continuation) for input selection, information loss, and provenance. [Automated tests](../backend/tests/test_classification.py) cover categories, validation, bounded inputs, source preference, batch behavior, and external submissions. They do not establish classification accuracy on real sessions.
+
+**Verification, 2026-11-04:** the [routine offline checks](testing.md#routine-checks-before-handoff) passed: 710 backend tests, 55 frontend tests, Ruff, formatting, local Markdown link targets and `git diff --check`. The independent classifier suite passed 165 tests; four optional PyTorch checks and the opt-in Spark checkpoint test were skipped because their dependencies/checkpoint were unavailable. Seven live endpoint tests were deselected; no inference or retraining was performed. Synthetic regressions cover legacy checkpoint class order, explicit label projection, source hashes, taxonomy-specific curation, merged filters and frontend rendering. Browser verification was blocked because local browser use is disabled in Work settings; the isolated dummy server was stopped afterward.

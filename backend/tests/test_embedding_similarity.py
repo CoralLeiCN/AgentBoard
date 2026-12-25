@@ -253,7 +253,8 @@ def test_embedding_workspace_exports_vectors_without_calling_model_again(tmp_pat
     assert archive.verify(exported["id"])["verified"]
 
 
-def test_current_recipe_resolves_available_sol_execution_and_pins_it(tmp_path):
+@pytest.mark.parametrize("selected", [False, True])
+def test_current_recipe_resolves_available_reference_and_pins_it(tmp_path, selected):
     from agentboard.experiments.archive import atomic_json
     from agentboard.experiments.coverage_analysis import VERSION as COVERAGE_VERSION
     from agentboard.experiments.curation import DEFAULT_REFERENCE
@@ -261,6 +262,8 @@ def test_current_recipe_resolves_available_sol_execution_and_pins_it(tmp_path):
     archive = Archive(tmp_path / "archive")
     store = CurationStore(archive)
     independent = {**DEFAULT_REFERENCE, "execution": "independent"}
+    if selected:
+        independent = {**independent, "model": "synthetic-astra", "taxonomy": "session-purpose-v2"}
     report = archive.begin("synthetic", "current-coverage", kind="report")
     report.add_json({"classifiers": [{"configuration": independent}]}, "outputs/coverage.json")
     report.add_json(
@@ -270,7 +273,18 @@ def test_current_recipe_resolves_available_sol_execution_and_pins_it(tmp_path):
     report.finalize()
     atomic_json(
         archive.root / "sync/current-classification.json",
-        {"coverage": archive.reference(report.id, "outputs/coverage.json")},
+        {
+            "coverage": archive.reference(report.id, "outputs/coverage.json"),
+            **(
+                {
+                    "comparison_reference": {
+                        k: independent[k] for k in ("model", "execution", "reasoning_effort")
+                    }
+                }
+                if selected
+                else {}
+            ),
+        },
     )
     assert store.current_recipe()["reference_configuration"] == independent
 
